@@ -285,14 +285,14 @@ file (template in `.env.example`) when using `docker-compose`.
 
 ## Hybrid Xian accounts
 
-On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. Supply an empty `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. Use the local Docker target or install the sibling hybrid SDK using the source override below while waiting for the 0.6 SDK release.
+On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. Supply an empty `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. The standard locked install includes hybrid signing support.
 
 For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLICY_VERSION` to the confirmed chain policy (`1` or `2`). A native credential generated for policy 2 carries its own marker. Keep the offline master and recovery material separate from the active signer.
 
 ## Validation
 
 The standard setup uses locked dependencies and works without sibling
-checkouts. Mnemonic tools require `xian-tech-py` 0.5.3 or newer and use its
+checkouts. The lock pins the SDK 0.6 and account primitives to immutable Git revisions until their wheels are released. Mnemonic tools use the SDK’s
 `Wallet.from_mnemonic` API for canonical indexed Xian accounts.
 
 ```bash
@@ -313,7 +313,7 @@ uv run --no-sync python scripts/smoke_stdio.py
 ```
 
 Use `--no-sync` while testing sibling overrides. Run `uv sync --frozen --extra dev`
-to return to the locked published package versions. Docker Compose and the
+to return to the locked package versions. Docker Compose and the
 `local` Docker target retain their explicit sibling build contexts.
 
 Live-network integration tests are opt-in and submit small transactions against

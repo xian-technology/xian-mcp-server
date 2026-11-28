@@ -11,6 +11,7 @@ ENV PYTHONUNBUFFERED=1
 
 # Install build dependencies for compilation
 RUN apt-get update && apt-get install -y \
+    git \
     gcc \
     g++ \
     make \
@@ -56,7 +57,7 @@ CMD ["xian-mcp-server"]
 
 FROM base AS pypi
 
-# Reproduce the standalone CLI and CI environment, including the pinned published SDK packages.
+# Reproduce the standalone CLI and CI environment, including the pinned hybrid SDK source revisions.
 COPY uv.lock .
 ENV PATH="/app/.venv/bin:${PATH}"
 RUN uv sync --frozen --no-dev --no-editable --no-cache
