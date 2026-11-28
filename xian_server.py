@@ -36,6 +36,7 @@ import dex_tools
 from dex_tools import DEX_TOOL_SPECS
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import AMOUNT_SCHEMA, exact_amount, include_raw_payloads, normalize_for_transport
+from transaction_signer import signer_available, transaction_wallet
 from xian_connection import CHAIN_ID, CLIENT_CONFIG, NODE_URL, fetch_graphql
 
 logger = logging.getLogger("xian-server")
@@ -1186,7 +1187,7 @@ async def send_transaction(
     kwargs: dict[str, Any] | None = None,
 ) -> dict[str, str] | str:
     """Send a transaction to the Xian Network."""
-    if not private_key.strip():
+    if not signer_available(private_key):
         return "❌ Error: Private key is required"
     if not contract.strip():
         return "❌ Error: Contract name is required"
@@ -1198,7 +1199,7 @@ async def send_transaction(
     logger.debug("Sending transaction %s.%s", contract, function)
 
     try:
-        wallet = Wallet(private_key.strip())
+        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         async with XianAsync(
             NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
         ) as xian:
@@ -1215,7 +1216,7 @@ async def send_tokens(
     amount: str | int = 0,
 ) -> dict[str, str] | str:
     """Send tokens from a specific token contract to another address."""
-    if not private_key.strip():
+    if not signer_available(private_key):
         return "❌ Error: Private key is required"
     if not token_contract.strip():
         return "❌ Error: Contract name is required"
@@ -1229,7 +1230,7 @@ async def send_tokens(
     logger.debug("Sending %s %s tokens to %s", amount, token_contract, to_address)
 
     try:
-        wallet = Wallet(private_key.strip())
+        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         async with XianAsync(
             NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
         ) as xian:

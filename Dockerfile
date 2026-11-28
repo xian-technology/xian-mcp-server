@@ -11,6 +11,7 @@ ENV PYTHONUNBUFFERED=1
 
 # Install build dependencies for compilation
 RUN apt-get update && apt-get install -y \
+    git \
     gcc \
     g++ \
     make \
@@ -26,7 +27,7 @@ COPY xian_server.py xian_connection.py logging_setup.py ./
 COPY http_server.py .
 COPY scripts/smoke_stdio.py scripts/
 COPY serialization.py .
-COPY tool_policy.py .
+COPY tool_policy.py transaction_signer.py ./
 
 FROM base AS local
 
@@ -41,7 +42,7 @@ COPY --from=xian_py src /tmp/build/xian-py/src
 RUN uv --no-config pip install --system --no-cache --no-sources \
     /tmp/build/xian-runtime-types \
     /tmp/build/xian-accounts \
-    "/tmp/build/xian-py[eth,hd]" \
+    "/tmp/build/xian-py[eth,hd,hybrid]" \
     .
 
 # Create non-root user
@@ -56,7 +57,7 @@ CMD ["xian-mcp-server"]
 
 FROM base AS pypi
 
-# Reproduce the standalone CLI and CI environment, including the pinned published SDK packages.
+# Reproduce the standalone CLI and CI environment, including the pinned hybrid SDK source revisions.
 COPY uv.lock .
 ENV PATH="/app/.venv/bin:${PATH}"
 RUN uv sync --frozen --no-dev --no-editable --no-cache

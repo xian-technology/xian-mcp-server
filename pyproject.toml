@@ -19,7 +19,7 @@ dependencies = [
   "mcp[cli]>=1.30.0,<2",
   "uvicorn>=0.46.0,<0.47",
   "xian-tech-runtime-types>=0.1.6,<0.2",
-  "xian-tech-py[eth,hd]>=0.5.4,<0.6",
+  "xian-tech-py[eth,hd,hybrid]>=0.6.0,<0.7",
 ]
 
 [project.optional-dependencies]
@@ -41,6 +41,7 @@ py-modules = [
   "logging_setup",
   "serialization",
   "tool_policy",
+  "transaction_signer",
   "xian_server",
   "xian_connection",
 ]
@@ -60,6 +61,13 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["F", "I"]
 
-# Standalone builds resolve published packages without sibling source overrides.
+# The SDK's workspace uses relative sibling sources. Resolve its account primitives
+# from this immutable revision and its published runtime on standalone installs.
 [tool.uv]
-no-sources = true
+override-dependencies = [
+  "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting.git@15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f#subdirectory=packages/xian-accounts",
+  "xian-tech-runtime-types==0.1.6",
+]
+
+[tool.uv.sources]
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "2d47ceee4f4542bc6b44a97ef56c6943aa10581a" }
