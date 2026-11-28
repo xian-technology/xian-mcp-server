@@ -19,7 +19,7 @@ dependencies = [
   "mcp[cli]>=1.30.0,<2",
   "uvicorn>=0.46.0,<0.47",
   "xian-tech-runtime-types>=0.1.6,<0.2",
-  "xian-tech-py[eth,hd]>=0.5.4,<0.6",
+  "xian-tech-py[eth,hd]>=0.5.4,<0.7",
 ]
 
 [project.optional-dependencies]
@@ -41,6 +41,7 @@ py-modules = [
   "logging_setup",
   "serialization",
   "tool_policy",
+  "transaction_signer",
   "xian_server",
   "xian_connection",
 ]

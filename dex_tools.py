@@ -25,6 +25,7 @@ from serialization import (
     exact_amount,
     normalize_for_transport,
 )
+from transaction_signer import signer_available, transaction_wallet
 from xian_connection import CHAIN_ID, CLIENT_CONFIG, NODE_URL, fetch_graphql
 
 PAIRS_CONTRACT = "con_pairs"
@@ -1035,7 +1036,7 @@ async def _submit_plan(
     allowed_operations: set[str],
     simulate: bool,
 ) -> dict[str, Any] | str:
-    if not private_key.strip():
+    if not signer_available(private_key):
         return _error("Private key is required")
     if not isinstance(plan_id, str) or not plan_id.strip():
         return _error("plan_id is required")
@@ -1046,7 +1047,7 @@ async def _submit_plan(
         claimed = PLAN_REGISTRY.claim(plan_id)
         plan = claimed.plan
         calls = _validate_plan(plan, allowed_operations)
-        wallet = Wallet(private_key.strip())
+        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         if plan.get("account") != wallet.public_key:
             return _error("Plan account does not match the signing wallet")
         simulations: list[Any] = []

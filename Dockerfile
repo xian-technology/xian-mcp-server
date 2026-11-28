@@ -26,7 +26,7 @@ COPY xian_server.py xian_connection.py logging_setup.py ./
 COPY http_server.py .
 COPY scripts/smoke_stdio.py scripts/
 COPY serialization.py .
-COPY tool_policy.py .
+COPY tool_policy.py transaction_signer.py ./
 
 FROM base AS local
 
@@ -41,7 +41,7 @@ COPY --from=xian_py src /tmp/build/xian-py/src
 RUN uv --no-config pip install --system --no-cache --no-sources \
     /tmp/build/xian-runtime-types \
     /tmp/build/xian-accounts \
-    "/tmp/build/xian-py[eth,hd]" \
+    "/tmp/build/xian-py[eth,hd,hybrid]" \
     .
 
 # Create non-root user

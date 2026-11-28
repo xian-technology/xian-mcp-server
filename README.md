@@ -283,6 +283,12 @@ file (template in `.env.example`) when using `docker-compose`.
 - `CLAUDE.md` — AI assistant integration guide and detailed tool
   reference.
 
+## Hybrid Xian accounts
+
+On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. Supply an empty `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. Use the local Docker target or install the sibling hybrid SDK using the source override below while waiting for the 0.6 SDK release.
+
+For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLICY_VERSION` to the confirmed chain policy (`1` or `2`). A native credential generated for policy 2 carries its own marker. Keep the offline master and recovery material separate from the active signer.
+
 ## Validation
 
 The standard setup uses locked dependencies and works without sibling
@@ -301,7 +307,7 @@ To test an unreleased sibling SDK explicitly after the standard setup:
 uv pip install \
   -e ../xian-contracting/packages/xian-runtime-types \
   -e ../xian-contracting/packages/xian-accounts \
-  -e "../xian-py[eth,hd]"
+  -e "../xian-py[eth,hd,hybrid]"
 uv run --no-sync pytest -q
 uv run --no-sync python scripts/smoke_stdio.py
 ```
