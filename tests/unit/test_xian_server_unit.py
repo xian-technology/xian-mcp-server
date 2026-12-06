@@ -50,8 +50,6 @@ from xian_server import (
     get_token_data_by_contract,
     list_blocks,
     list_events,
-    list_shielded_output_tags,
-    list_shielded_wallet_history,
     list_txs_by_contract,
     list_txs_by_sender,
     list_txs_for_block,
@@ -1411,74 +1409,12 @@ class TestIndexedReadTools:
         assert state_for_block[0]["key"] == "currency.balances:bob"
 
     @pytest.mark.asyncio
-    async def test_shielded_indexed_reads(self, monkeypatch):
-        class FakeXianAsync:
-            def __init__(self, *_args, **_kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_args):
-                return False
-
-            async def list_shielded_output_tags(
-                self,
-                tag_value,
-                *,
-                kind,
-                limit,
-                offset,
-                after_id,
-            ):
-                assert tag_value == "sync-tag"
-                assert kind == "sync_hint"
-                assert limit == 20
-                assert offset == 0
-                assert after_id == 7
-                return [{"id": 8, "tag_value": tag_value, "kind": kind}]
-
-            async def list_shielded_wallet_history(
-                self,
-                tag_value,
-                *,
-                kind,
-                limit,
-                after_note_index,
-            ):
-                assert tag_value == "sync-tag"
-                assert kind == "sync_hint"
-                assert limit == 15
-                assert after_note_index == 3
-                return [{"note_index": 4, "tag_value": tag_value}]
-
-        monkeypatch.setattr(xian_server, "XianAsync", FakeXianAsync)
-
-        tags = await list_shielded_output_tags(
-            tag_value="sync-tag",
-            limit=20,
-            after_id=7,
-        )
-        history = await list_shielded_wallet_history(
-            tag_value="sync-tag",
-            limit=15,
-            after_note_index=3,
-        )
-
-        assert tags[0]["id"] == 8
-        assert history[0]["note_index"] == 4
-
-    @pytest.mark.asyncio
     async def test_indexed_read_tools_validate_inputs(self):
         assert await get_developer_rewards("") == "❌ Error: Recipient key is required"
         assert await list_blocks(limit=0) == "❌ Error: Limit must be positive"
         assert await get_block("abc") == "❌ Error: Height must be an integer"
         assert await list_txs_for_block("") == "❌ Error: Block reference is required"
         assert await list_events("currency", "") == "❌ Error: Event is required"
-        assert (
-            await list_shielded_wallet_history("sync-tag", after_note_index=-1)
-            == "❌ Error: After note index must be zero or greater"
-        )
 
 
 class TestTransportSerialization:

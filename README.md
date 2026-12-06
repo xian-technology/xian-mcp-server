@@ -3,7 +3,7 @@
 `xian-mcp-server` is a Model Context Protocol (MCP) server that exposes the
 Xian blockchain to AI assistants and HTTP clients. It wraps `xian-tech-py`
 to offer wallet management, transactions, smart-contract reads and writes,
-indexed BDS reads, shielded wallet sync, token discovery, DEX trading, and
+indexed BDS reads, token discovery, DEX trading, and
 cryptographic operations through a single tool catalog.
 
 The server speaks two transports:
@@ -200,7 +200,7 @@ server that uses the `TOOL_SPECS` pattern; see the source for the
   through `xian-tech-py`'s sync / async clients. Live DEX waits use its
   CometBFT WebSocket watcher, while indexed reads wrap its BDS surface.
 - **Read-mostly indexed surface.** BDS-backed reads (blocks, txs, events,
-  state history, shielded sync) are read-only and most useful when pointed
+  state history) are read-only and most useful when pointed
   at a node with BDS-backed indexed APIs enabled.
 
 ## Tool Surface
@@ -222,7 +222,6 @@ response retains the input cursor so a temporary source failure can be
 retried. Wide cursors are returned as decimal strings.
 | DEX submission     | `dex_submit_swap`, `dex_submit_add_liquidity`, `dex_submit_remove_liquidity`; legacy single-pair helpers: `buy_on_dex`, `sell_on_dex` |
 | Indexed / BDS      | `get_bds_status`, `get_developer_rewards`, `list_blocks`, `get_block`, `get_block_by_hash`, `get_indexed_tx`, `list_txs_for_block`, `list_txs_by_sender`, `list_txs_by_contract`, `get_events_for_tx`, `list_events`, `get_state_history`, `get_state_for_tx`, `get_state_for_block` |
-| Shielded sync      | `list_shielded_output_tags`, `list_shielded_wallet_history`                                                              |
 | Crypto             | `sign_message`, `verify_signature`, `encrypt_message`, `decrypt_message`                                                 |
 
 Use `tools/list` (see `test_requests.jsonl`) to discover the full schema.

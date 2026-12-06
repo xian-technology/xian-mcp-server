@@ -51,8 +51,6 @@ from xian_server import (
     get_transaction,
     list_blocks,
     list_events,
-    list_shielded_output_tags,
-    list_shielded_wallet_history,
     list_txs_by_contract,
     list_txs_by_sender,
     list_txs_for_block,
@@ -108,7 +106,6 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
     dex_base = os.environ.get("XIAN_MCP_LIVE_DEX_BASE", "currency")
     token_symbol = os.environ.get("XIAN_MCP_LIVE_TOKEN_SYMBOL", "XIAN")
     token_contract = os.environ.get("XIAN_MCP_LIVE_TOKEN_CONTRACT", "currency")
-    shielded_tag = os.environ.get("XIAN_MCP_LIVE_SHIELDED_TAG", "live-mcp-smoke")
 
     expected_tools = {
         "create_wallet",
@@ -131,8 +128,6 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
         "get_state_history",
         "get_state_for_tx",
         "get_state_for_block",
-        "list_shielded_output_tags",
-        "list_shielded_wallet_history",
         "send_transaction",
         "send_tokens",
         "get_transaction",
@@ -423,17 +418,6 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
                     tool="dex_submit_remove_liquidity",
                 )
                 await _wait_for_indexed_tx(_tx_hash(remove_result["final_transaction"]))
-
-    output_tags = _assert_success(
-        await list_shielded_output_tags(shielded_tag, limit=5),
-        tool="list_shielded_output_tags",
-    )
-    assert isinstance(output_tags, list)
-    wallet_history = _assert_success(
-        await list_shielded_wallet_history(shielded_tag, limit=5),
-        tool="list_shielded_wallet_history",
-    )
-    assert isinstance(wallet_history, list)
 
     message = "live MCP smoke"
     signature = _assert_success(await sign_message(private_key, message), tool="sign_message")
