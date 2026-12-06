@@ -38,6 +38,9 @@ jobs:
               raise SystemExit(f"release tag {expected} does not match project version {actual}")
           PY
 
+      - name: Audit locked Python dependencies
+        run: uvx --from uv==0.13.10 uv audit --frozen
+
       - name: Validate and build
         run: |
           uv sync --frozen --extra dev

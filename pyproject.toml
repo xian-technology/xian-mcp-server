@@ -19,7 +19,7 @@ dependencies = [
   "mcp[cli]>=1.30.0,<2",
   "uvicorn>=0.46.0,<0.47",
   "xian-tech-runtime-types>=0.1.6,<0.2",
-  "xian-tech-py[eth,hd,hybrid]>=0.6.0,<0.7",
+  "xian-tech-py[eth,hd,hybrid]>=0.7.0,<0.8",
 ]
 
 [project.optional-dependencies]
@@ -70,4 +70,4 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "2d47ceee4f4542bc6b44a97ef56c6943aa10581a" }
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "789d419751148782e507da3d5fdcfdc36f09b342" }

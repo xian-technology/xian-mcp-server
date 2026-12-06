@@ -40,6 +40,9 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
 
+      - name: Audit locked Python dependencies
+        run: uvx --from uv==0.13.10 uv audit --frozen
+
       - name: Run unit tests
         run: uv run --frozen --extra dev pytest -q
 
@@ -70,6 +73,9 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
+
+      - name: Audit locked Python dependencies
+        run: uvx --from uv==0.13.10 uv audit --frozen
 
       - name: Run integration tests
         run: uv run --frozen --extra dev pytest -q tests/integration
