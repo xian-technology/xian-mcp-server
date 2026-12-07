@@ -99,6 +99,21 @@ def test_http_bridge_hides_unsafe_tools_by_default(monkeypatch):
     assert tool_names == {"safe_tool"}
 
 
+def test_http_bridge_distinguishes_invalid_arguments_from_handler_type_errors(monkeypatch):
+    _clear_http_security_env(monkeypatch)
+
+    async def handler(*, name: str):
+        raise TypeError("unexpected handler error")
+
+    spec = {"name": "demo", "description": "demo", "schema": {"type": "object"}, "handler": handler}
+    client = TestClient(create_app([spec]))
+
+    assert client.post("/tools/demo", json={}).status_code == 422
+    response = client.post("/tools/demo", json={"name": "example"})
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Tool execution failed"}
+
+
 def test_http_bridge_preserves_contract_raw_inside_a_receipt(monkeypatch):
     _clear_http_security_env(monkeypatch)
     monkeypatch.delenv("XIAN_INCLUDE_RAW", raising=False)

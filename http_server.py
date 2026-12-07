@@ -32,6 +32,7 @@ import ipaddress
 import logging
 import os
 import secrets
+from inspect import signature
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -121,6 +122,49 @@ def _require_http_auth(request: Request, *, bind_host: str) -> None:
         )
 
 
+async def _invoke_tool(tool_name: str, entry: dict[str, Any], body: dict[str, Any]) -> JSONResponse:
+    with request_context(tool_name):
+        try:
+            entry["signature"].bind(**body)
+        except TypeError as ex:
+            logger.warning(
+                "Invalid tool arguments",
+                extra={
+                    **exception_context(ex),
+                    "tool": tool_name,
+                    "reason": "invalid_arguments",
+                },
+            )
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid arguments for {tool_name}: {ex}",
+            ) from ex
+
+        try:
+            result = await entry["handler"](**body)
+        except Exception as ex:
+            logger.error(
+                "Tool execution failed",
+                extra={
+                    **exception_context(ex),
+                    "tool": tool_name,
+                    "reason": "tool_execution_failed",
+                },
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="Tool execution failed",
+            ) from ex
+
+    if isinstance(result, str) and result.startswith("❌"):
+        return JSONResponse(
+            status_code=400,
+            content={"error": result[2:].strip()},
+        )
+
+    return JSONResponse(content={"result": normalize_for_transport(result)})
+
+
 def create_app(
     tool_specs: list[dict[str, Any]] | None = None,
     *,
@@ -151,6 +195,7 @@ def create_app(
             "schema": spec["schema"],
             "spec": spec,
             "handler": spec["handler"],
+            "signature": signature(spec["handler"]),
         }
 
     app = FastAPI(
@@ -202,47 +247,7 @@ def create_app(
                 detail=unsafe_tool_disabled_message(tool_name),
             )
 
-        handler = entry["handler"]
-        body = body or {}
-
-        with request_context(tool_name):
-            try:
-                result = await handler(**body)
-            except TypeError as ex:
-                logger.warning(
-                    "Invalid tool arguments",
-                    extra={
-                        **exception_context(ex),
-                        "tool": tool_name,
-                        "reason": "invalid_arguments",
-                    },
-                )
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Invalid arguments for {tool_name}: {ex}",
-                )
-            except Exception as ex:
-                logger.error(
-                    "Tool execution failed",
-                    extra={
-                        **exception_context(ex),
-                        "tool": tool_name,
-                        "reason": "tool_execution_failed",
-                    },
-                )
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Tool execution failed: {ex}",
-                )
-
-        # Normalize error responses from tool handlers
-        if isinstance(result, str) and result.startswith("❌"):
-            return JSONResponse(
-                status_code=400,
-                content={"error": result[2:].strip()},
-            )
-
-        return JSONResponse(content={"result": normalize_for_transport(result)})
+        return await _invoke_tool(tool_name, entry, body or {})
 
     @app.get("/health")
     async def health() -> dict[str, str]:
