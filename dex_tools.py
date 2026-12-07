@@ -18,7 +18,7 @@ from xian_py import Wallet, XianAsync
 from xian_py.transaction import simulate_tx_async
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 
-from dex_plan_registry import ClaimedPlan, PlanRegistry
+from dex_plan_registry import PlanRegistry
 from serialization import (
     AMOUNT_SCHEMA,
     MAX_SAFE_JSON_INTEGER,
@@ -1030,6 +1030,37 @@ def _validate_plan(plan: dict[str, Any], allowed_operations: set[str]) -> list[d
     return calls
 
 
+def _check_plan_transaction(transaction: Any, call: dict[str, Any]) -> None:
+    if not isinstance(transaction, dict):
+        return
+    entrypoint = f"{call['contract']}.{call['function']}"
+    if transaction.get("accepted") is False:
+        raise ValueError(f"Transaction rejected for {entrypoint}: {transaction.get('message')}")
+    receipt = transaction.get("receipt")
+    if isinstance(receipt, dict) and receipt.get("success") is False:
+        raise ValueError(f"Transaction failed for {entrypoint}: {receipt.get('message')}")
+
+
+async def _simulate_plan_call(call: dict[str, Any], sender: str) -> Any:
+    simulation = normalize_for_transport(
+        await simulate_tx_async(
+            NODE_URL,
+            {
+                "contract": call["contract"],
+                "function": call["function"],
+                "kwargs": call["kwargs"],
+                "sender": sender,
+            },
+            vm_profile=CLIENT_CONFIG.vm_profile,
+        )
+    )
+    if isinstance(simulation, dict) and simulation.get("status") not in (None, 0):
+        raise ValueError(
+            f"Simulation failed for {call['contract']}.{call['function']}: {simulation.get('result')}"
+        )
+    return simulation
+
+
 async def _submit_plan(
     private_key: str,
     plan_id: str,
@@ -1040,7 +1071,7 @@ async def _submit_plan(
         return _error("Private key is required")
     if not isinstance(plan_id, str) or not plan_id.strip():
         return _error("plan_id is required")
-    claimed: ClaimedPlan | None = None
+    transactions: list[Any] = []
     try:
         # Claim first: every real submission attempt is single-use even if wallet
         # validation, simulation, an approval, or the final router call fails.
@@ -1051,56 +1082,23 @@ async def _submit_plan(
         if plan.get("account") != wallet.public_key:
             return _error("Plan account does not match the signing wallet")
         simulations: list[Any] = []
-        transactions: list[Any] = []
         async with XianAsync(
             NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
         ) as xian:
             for call in calls:
-                kwargs = call["kwargs"]
                 if simulate:
-                    simulation = normalize_for_transport(
-                        await simulate_tx_async(
-                            NODE_URL,
-                            {
-                                "contract": call["contract"],
-                                "function": call["function"],
-                                "kwargs": kwargs,
-                                "sender": wallet.public_key,
-                            },
-                            vm_profile=CLIENT_CONFIG.vm_profile,
-                        )
-                    )
-                    simulations.append(simulation)
-                    if isinstance(simulation, dict) and simulation.get("status") not in (
-                        None,
-                        0,
-                    ):
-                        raise ValueError(
-                            f"Simulation failed for {call['contract']}.{call['function']}: "
-                            f"{simulation.get('result')}"
-                        )
+                    simulations.append(await _simulate_plan_call(call, wallet.public_key))
                 transaction = normalize_for_transport(
                     await xian.send_tx(
                         call["contract"],
                         call["function"],
-                        kwargs,
+                        call["kwargs"],
                         mode="checktx",
                         wait_for_tx=True,
                     )
                 )
-                if isinstance(transaction, dict):
-                    if transaction.get("accepted") is False:
-                        raise ValueError(
-                            f"Transaction rejected for {call['contract']}.{call['function']}: "
-                            f"{transaction.get('message')}"
-                        )
-                    receipt = transaction.get("receipt")
-                    if isinstance(receipt, dict) and receipt.get("success") is False:
-                        raise ValueError(
-                            f"Transaction failed for {call['contract']}.{call['function']}: "
-                            f"{receipt.get('message')}"
-                        )
                 transactions.append(transaction)
+                _check_plan_transaction(transaction, call)
         return {
             "plan_id": claimed.plan_id,
             "plan_digest": claimed.plan_digest,
@@ -1115,7 +1113,10 @@ async def _submit_plan(
             "final_transaction": transactions[-1],
         }
     except Exception as exc:
-        return _error(f"Unable to submit DEX plan: {exc}")
+        result = _error(f"Unable to submit DEX plan: {exc}")
+        if transactions:
+            result["transactions"] = transactions
+        return result
 
 
 async def dex_submit_swap(

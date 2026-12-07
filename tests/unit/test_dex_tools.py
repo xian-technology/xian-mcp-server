@@ -351,7 +351,18 @@ async def test_plan_id_is_single_use_across_concurrent_submitters(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_partial_multi_call_failure_invalidates_plan(monkeypatch):
+@pytest.mark.parametrize(
+    ("router_submission", "error"),
+    [
+        (None, "router unavailable"),
+        ({"accepted": False, "message": "CheckTx refused"}, "CheckTx refused"),
+        (
+            {"tx_hash": "router-committed", "receipt": {"success": False, "message": "reverted"}},
+            "reverted",
+        ),
+    ],
+)
+async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_submission, error):
     sent: list[str] = []
 
     class FakeXian:
@@ -367,7 +378,9 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch):
         async def send_tx(self, contract, function, kwargs, *, mode, wait_for_tx):
             sent.append(function)
             if len(sent) == 2:
-                raise RuntimeError("router unavailable")
+                if router_submission is None:
+                    raise RuntimeError("router unavailable")
+                return router_submission
             return {"tx_hash": "approval-committed"}
 
     async def simulate(node_url, payload, *, vm_profile):
@@ -380,6 +393,11 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch):
     issued = dex_tools.PLAN_REGISTRY.issue(plan)
     failed = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
     assert failed["ok"] is False
+    assert error in failed["error"]
+    expected_transactions = [{"tx_hash": "approval-committed"}]
+    if router_submission is not None:
+        expected_transactions.append(router_submission)
+    assert failed["transactions"] == expected_transactions
     assert sent == ["approve", "swapExactTokenForToken"]
 
     replay = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])

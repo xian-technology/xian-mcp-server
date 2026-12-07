@@ -161,6 +161,9 @@ process-local registry and returns its complete audit JSON with an opaque
 that `plan_id` and the private key to the matching submitter. Submission claims
 the stored plan exactly once before wallet validation or network work, simulates
 calls by default, then submits its required approvals and exact router call.
+If submission fails after the SDK returns any transaction results, the error
+includes those results in `transactions` in submission order. Use their
+receipts or transaction hashes to check which calls took effect.
 Plans expire after five minutes by default, may be evicted at the registry
 bound, and do not survive a server restart; create a fresh plan in those cases.
 
