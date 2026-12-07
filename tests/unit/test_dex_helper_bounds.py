@@ -40,14 +40,14 @@ def market(monkeypatch):
     async def precision(token):
         return 8 if token == TEST_DEX_BASE else None
 
-    async def send_transaction(**kwargs):
+    async def submit_transaction(**kwargs):
         calls["sent"].append(kwargs)
         return {"tx_hash": "ABC", "submitted": True}
 
     monkeypatch.setattr(dex_tools, "_pair_for_tokens", pair_for_tokens)
     monkeypatch.setattr(dex_tools, "_quote", quote)
     monkeypatch.setattr(dex_tools, "_token_precision", precision)
-    monkeypatch.setattr(xian_server, "send_transaction", send_transaction)
+    monkeypatch.setattr(xian_server, "_submit_transaction", submit_transaction)
     return calls
 
 
@@ -221,7 +221,7 @@ async def test_unexpected_trade_failures_become_error_text(market, monkeypatch, 
     async def broken_send(**kwargs):
         raise RuntimeError("node down")
 
-    monkeypatch.setattr(xian_server, "send_transaction", broken_send)
+    monkeypatch.setattr(xian_server, "_submit_transaction", broken_send)
     result = await tool(private_key=TEST_PRIVATE_KEY, amount="1", **tokens)
     assert result == f"❌ Error {verb} on DEX: node down"
 

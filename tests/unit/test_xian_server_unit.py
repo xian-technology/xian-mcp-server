@@ -1092,7 +1092,7 @@ class TestCompatibilityRegressions:
             calls.append(kwargs)
             return {"tx_hash": "ok"}
 
-        monkeypatch.setattr(xian_server, "send_transaction", fake_send_transaction)
+        monkeypatch.setattr(xian_server, "_submit_transaction", fake_send_transaction)
         _fixed_trade_bounds(monkeypatch)
 
         buy_result = await buy_on_dex(
@@ -1135,7 +1135,7 @@ class TestCompatibilityRegressions:
             return {"tx_hash": "buy"}
 
         monkeypatch.setattr(xian_server, "datetime", FixedDateTime)
-        monkeypatch.setattr(xian_server, "send_transaction", fake_send_transaction)
+        monkeypatch.setattr(xian_server, "_submit_transaction", fake_send_transaction)
         _fixed_trade_bounds(monkeypatch, max_input="1.3")
 
         result = await buy_on_dex(
@@ -1569,7 +1569,7 @@ async def test_sell_preserves_requested_decimal_and_transport_precision(monkeypa
     async def observe(**kwargs):
         return kwargs["kwargs"]
 
-    monkeypatch.setattr(xian_server, "send_transaction", observe)
+    monkeypatch.setattr(xian_server, "_submit_transaction", observe)
     _fixed_trade_bounds(monkeypatch)
     result = await sell_on_dex(private_key="1" * 64, sell_token="con_token", amount=amount)
     assert normalize_for_transport(result)["amount"] == amount

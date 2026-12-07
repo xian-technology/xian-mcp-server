@@ -1103,12 +1103,20 @@ def _accepted_submission(submission: Any) -> dict[str, Any] | str:
     return result
 
 
+async def _submit_transaction(
+    wallet: Any, contract: str, function: str, kwargs: dict[str, Any]
+) -> dict[str, Any] | str:
+    logger.debug("Sending transaction %s.%s", contract, function)
+    async with XianAsync(NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
+        return _accepted_submission(await xian.send_tx(contract, function, kwargs))
+
+
 async def send_transaction(
     private_key: str = "",
     contract: str = "",
     function: str = "",
     kwargs: dict[str, Any] | None = None,
-) -> dict[str, str] | str:
+) -> dict[str, Any] | str:
     """Send a transaction to the Xian Network."""
     if not signer_available(private_key):
         return "❌ Error: Private key is required"
@@ -1119,14 +1127,9 @@ async def send_transaction(
     if kwargs is None:
         kwargs = {}
 
-    logger.debug("Sending transaction %s.%s", contract, function)
-
     try:
         wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
-        async with XianAsync(
-            NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
-        ) as xian:
-            return _accepted_submission(await xian.send_tx(contract, function, kwargs))
+        return await _submit_transaction(wallet, contract, function, kwargs)
     except Exception as ex:
         logger.error("Error sending transaction", extra=exception_context(ex))
         return f"❌ Error sending transaction: {str(ex)}"
@@ -1499,14 +1502,14 @@ async def _helper_trade(
     try:
         amount_value = exact_amount(amount, field="Amount", positive=True)
         slippage_value = exact_amount(slippage, field="Slippage")
-        account = Wallet(private_key.strip()).public_key
+        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         bounds = await dex_tools.helper_trade_bounds(
             side=side,
             sell_token=sell_token,
             buy_token=buy_token,
             amount=amount_value,
             slippage_percent=slippage_value,
-            account=account,
+            account=wallet.public_key,
         )
     except ValueError as exc:
         return f"❌ Error: {exc}"
@@ -1514,8 +1517,8 @@ async def _helper_trade(
     bound_name = bounds.pop("bound_name")
     bound = bounds.pop("bound")
     # Signed payloads use sorted keys, so kwargs order carries no meaning.
-    result = await send_transaction(
-        private_key=private_key,
+    result = await _submit_transaction(
+        wallet=wallet,
         contract="con_dex_helper",
         function=side,
         kwargs={
@@ -1558,7 +1561,7 @@ async def _requested_helper_trade(
     traded, counter = ("Buy", buy_token), ("Sell", sell_token)
     if side == "sell":
         traded, counter = counter, traded
-    if not private_key.strip():
+    if not signer_available(private_key):
         return "❌ Error: Private key is required"
     for label, token in (traded, counter):
         if not token.strip():
@@ -2368,7 +2371,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             "properties": {
                 "private_key": {
                     "type": "string",
-                    "description": "Private key for signing the transaction",
+                    "description": "Private key for signing. Omit for a configured active backup.",
                 },
                 "buy_token": {"type": "string", "description": "Token contract to buy"},
                 "sell_token": {
@@ -2394,7 +2397,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
                     "default": 1.0,
                 },
             },
-            "required": ["private_key", "buy_token", "amount"],
+            "required": ["buy_token", "amount"],
         },
         "unsafe": True,
         "handler": buy_on_dex,
@@ -2413,7 +2416,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             "properties": {
                 "private_key": {
                     "type": "string",
-                    "description": "Private key for signing the transaction",
+                    "description": "Private key for signing. Omit for a configured active backup.",
                 },
                 "sell_token": {
                     "type": "string",
@@ -2442,7 +2445,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
                     "default": 1.0,
                 },
             },
-            "required": ["private_key", "sell_token", "amount"],
+            "required": ["sell_token", "amount"],
         },
         "unsafe": True,
         "handler": sell_on_dex,
