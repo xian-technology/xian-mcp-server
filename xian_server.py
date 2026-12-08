@@ -28,6 +28,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
+from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
@@ -1095,12 +1096,14 @@ async def get_state_for_block(
         return f"❌ Error getting state for block: {str(ex)}"
 
 
-def _accepted_submission(submission: Any) -> dict[str, Any] | str:
-    """A CheckTx rejection is a tool error; accepted or pending submissions pass through."""
-    result = normalize_for_transport(submission)
-    if result["accepted"] is False:
-        return f"❌ Error: transaction rejected at CheckTx: {result['message']}"
-    return result
+def _submission_result(submission: TransactionSubmission) -> dict[str, Any] | str:
+    """Report observed admission and include a submitted hash for receipt lookup."""
+    if not submission.finalized:
+        if submission.admission == "rejected":
+            return f"❌ Error: transaction rejected at CheckTx: {submission.message}"
+        if not submission.submitted:
+            return f"❌ Error: transaction was not submitted: {submission.message}"
+    return normalize_for_transport(submission)
 
 
 async def _submit_transaction(
@@ -1108,7 +1111,7 @@ async def _submit_transaction(
 ) -> dict[str, Any] | str:
     logger.debug("Sending transaction %s.%s", contract, function)
     async with XianAsync(NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
-        return _accepted_submission(await xian.send_tx(contract, function, kwargs))
+        return _submission_result(await xian.send_tx(contract, function, kwargs))
 
 
 async def send_transaction(
@@ -1140,7 +1143,7 @@ async def send_tokens(
     to_address: str = "",
     token_contract: str = "currency",
     amount: str | int = 0,
-) -> dict[str, str] | str:
+) -> dict[str, Any] | str:
     """Send tokens from a specific token contract to another address."""
     if not signer_available(private_key):
         return "❌ Error: Private key is required"
@@ -1160,7 +1163,7 @@ async def send_tokens(
         async with XianAsync(
             NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
         ) as xian:
-            return _accepted_submission(await xian.send(amount, to_address, token_contract))
+            return _submission_result(await xian.send(amount, to_address, token_contract))
     except Exception as ex:
         logger.error("Error sending tokens", extra=exception_context(ex))
         return f"❌ Error sending tokens: {str(ex)}"

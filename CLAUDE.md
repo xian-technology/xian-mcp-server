@@ -122,8 +122,9 @@ Lists all token balances for an address.
 Sends tokens to another address.
 - `amount`: Exact decimal string (e.g., `"10.5"`) or integer
 - `token_contract`: "currency" or any token contract name
-- Returns the CheckTx submission (`tx_hash`, `accepted`, `nonce`, chi); a
-  CheckTx rejection is a tool error (`isError: true`) carrying the node's reason
+- Returns the submission with `tx_hash`, observed `admission`, `finalized`,
+  `receipt`, nonce, and chi. A definitive refusal is a tool error
+  (`isError: true`) carrying the node's reason.
 - **Always confirm with user before executing**
 
 #### send_transaction(private_key, contract, function, kwargs)
@@ -402,9 +403,9 @@ Return strings with ❌ emoji and clear error message:
 ```
 Over MCP, these strings and the DEX tools' `{"ok": false, "error": ...}` refusals
 come back as tool results with `isError: true`. `send_transaction`, `send_tokens`,
-`buy_on_dex` and `sell_on_dex` turn a CheckTx rejection (`accepted: false`) into
-such an error with the node's reason. An accepted submission is not an execution
-result: confirm execution with `get_transaction(tx_hash)`.
+`buy_on_dex` and `sell_on_dex` report definitive refusal as a tool error with
+the node's reason. For a submitted hash with an unresolved outcome, look up
+execution with `get_transaction(tx_hash)`.
 
 Tool results are serialised explicitly (`serialization.normalize_for_transport`):
 JSON scalars, exact decimals as plain text, integers beyond 2^53 as

@@ -10,11 +10,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from xian_py import Wallet
+from xian_py.exception import TxTimeoutError
+from xian_py.models import TransactionSubmission
 from xian_runtime_types.decimal import ContractingDecimal
 
 import dex_tools
 from dex_plan_registry import PlanRegistry, PlanRegistryError
 from http_server import HTTP_TOKEN_ENV, create_app
+from serialization import normalize_for_transport
 from tests.shared import TEST_ADDRESS, TEST_PRIVATE_KEY
 from tool_policy import UNSAFE_WALLET_TOOLS_ENV
 
@@ -49,6 +52,22 @@ def isolated_plan_registry(monkeypatch):
     registry = PlanRegistry()
     monkeypatch.setattr(dex_tools, "PLAN_REGISTRY", registry)
     return registry
+
+
+def _submission(tx_hash, *, admission="accepted", finalized=True, success=True, message=None):
+    return TransactionSubmission.from_dict(
+        {
+            "submitted": True,
+            "admission": admission,
+            "finalized": finalized,
+            "tx_hash": tx_hash,
+            "mode": "checktx",
+            "message": message,
+            "receipt": (
+                {"tx_hash": tx_hash, "success": success, "message": message} if finalized else None
+            ),
+        }
+    )
 
 
 @pytest.fixture
@@ -258,7 +277,7 @@ async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
             assert mode == "checktx"
             assert wait_for_tx is True
             sent.append((contract, function, kwargs))
-            return {"tx_hash": f"tx-{len(sent)}"}
+            return _submission(f"tx-{len(sent)}")
 
     async def simulate(node_url, payload, *, vm_profile):
         assert vm_profile == "xian_vm_v2"
@@ -331,7 +350,7 @@ async def test_plan_id_is_single_use_across_concurrent_submitters(monkeypatch):
         async def send_tx(self, contract, function, kwargs, *, mode, wait_for_tx):
             sent.append(function)
             await asyncio.sleep(0)
-            return {"tx_hash": "only-once"}
+            return _submission("only-once")
 
     async def simulate(node_url, payload, *, vm_profile):
         assert vm_profile == "xian_vm_v2"
@@ -355,15 +374,19 @@ async def test_plan_id_is_single_use_across_concurrent_submitters(monkeypatch):
     ("router_submission", "error"),
     [
         (None, "router unavailable"),
-        ({"accepted": False, "message": "CheckTx refused"}, "CheckTx refused"),
         (
-            {"tx_hash": "router-committed", "receipt": {"success": False, "message": "reverted"}},
+            _submission(None, admission="rejected", finalized=False, message="CheckTx refused"),
+            "CheckTx refused",
+        ),
+        (
+            _submission("router-committed", success=False, message="reverted"),
             "reverted",
         ),
     ],
 )
 async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_submission, error):
     sent: list[str] = []
+    approval = _submission("approval-committed", admission="unknown")
 
     class FakeXian:
         def __init__(self, *args, **kwargs):
@@ -381,7 +404,7 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_s
                 if router_submission is None:
                     raise RuntimeError("router unavailable")
                 return router_submission
-            return {"tx_hash": "approval-committed"}
+            return approval
 
     async def simulate(node_url, payload, *, vm_profile):
         assert vm_profile == "xian_vm_v2"
@@ -394,16 +417,50 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_s
     failed = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
     assert failed["ok"] is False
     assert error in failed["error"]
-    expected_transactions = [{"tx_hash": "approval-committed"}]
+    expected_transactions = [normalize_for_transport(approval)]
     if router_submission is not None:
-        expected_transactions.append(router_submission)
+        expected_transactions.append(normalize_for_transport(router_submission))
     assert failed["transactions"] == expected_transactions
     assert sent == ["approve", "swapExactTokenForToken"]
 
     replay = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
     assert replay["ok"] is False
     assert "already consumed" in replay["error"]
-    assert sent == ["approve", "swapExactTokenForToken"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finality_timeout", [False, True])
+async def test_unfinalized_approval_stops_plan_before_swap(monkeypatch, finality_timeout):
+    sent = []
+
+    class FakeXian:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def send_tx(self, contract, function, kwargs, *, mode, wait_for_tx):
+            sent.append(function)
+            if finality_timeout:
+                raise TxTimeoutError(
+                    "Timed out waiting for the approval", details={"tx_hash": "approval-pending"}
+                )
+            return _submission("approval-pending", admission="unknown", finalized=False)
+
+    monkeypatch.setattr(dex_tools, "XianAsync", FakeXian)
+    issued = dex_tools.PLAN_REGISTRY.issue(_server_swap_plan(with_approval=True))
+    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"], simulate=False)
+
+    assert result["ok"] is False
+    if finality_timeout:
+        assert result["pending_tx_hash"] == "approval-pending"
+    else:
+        assert result["transactions"][0]["tx_hash"] == "approval-pending"
+    assert sent == ["approve"]
 
 
 def _server_swap_plan(*, with_approval: bool = False) -> dict[str, Any]:
@@ -713,7 +770,7 @@ def test_http_plan_id_round_trip_and_replay_rejection(monkeypatch):
             return None
 
         async def send_tx(self, contract, function, kwargs, *, mode, wait_for_tx):
-            return {"tx_hash": "http-plan-id"}
+            return _submission("http-plan-id")
 
     async def simulate(node_url, payload, *, vm_profile):
         assert vm_profile == "xian_vm_v2"

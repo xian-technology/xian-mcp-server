@@ -43,7 +43,7 @@ def test_http_bridge_normalizes_sdk_models(monkeypatch):
         return TransactionSubmission.from_dict(
             {
                 "submitted": True,
-                "accepted": True,
+                "admission": "accepted",
                 "finalized": False,
                 "tx_hash": "abc",
                 "mode": "checktx",
@@ -73,7 +73,7 @@ def test_http_bridge_normalizes_sdk_models(monkeypatch):
     assert response.json() == {
         "result": {
             "submitted": True,
-            "accepted": True,
+            "admission": "accepted",
             "finalized": False,
             "tx_hash": "abc",
             "mode": "checktx",

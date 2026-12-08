@@ -945,7 +945,7 @@ class TestCompatibilityRegressions:
                 return TransactionSubmission.from_dict(
                     {
                         "submitted": True,
-                        "accepted": True,
+                        "admission": "unknown",
                         "finalized": False,
                         "tx_hash": "abc",
                         "mode": "checktx",
@@ -969,6 +969,8 @@ class TestCompatibilityRegressions:
 
         assert isinstance(result, dict)
         assert result["submitted"] is True
+        assert result["admission"] == "unknown"
+        assert result["finalized"] is False
         assert result["tx_hash"] == "abc"
         assert result["response"] == {"result": {"hash": "abc"}}
 
@@ -1060,7 +1062,7 @@ class TestCompatibilityRegressions:
                 return TransactionSubmission.from_dict(
                     {
                         "submitted": True,
-                        "accepted": True,
+                        "admission": "accepted",
                         "finalized": False,
                         "tx_hash": "def",
                         "mode": "checktx",
@@ -1423,8 +1425,8 @@ class TestTransportSerialization:
             TransactionSubmission.from_dict(
                 {
                     "submitted": True,
-                    "accepted": True,
-                    "finalized": False,
+                    "admission": "accepted",
+                    "finalized": True,
                     "tx_hash": "abc",
                     "mode": "checktx",
                     "nonce": 1,
@@ -1579,7 +1581,7 @@ def _rejected_submission(reason):
     return TransactionSubmission.from_dict(
         {
             "submitted": True,
-            "accepted": False,
+            "admission": "rejected",
             "finalized": False,
             "tx_hash": "rejected",
             "mode": "checktx",

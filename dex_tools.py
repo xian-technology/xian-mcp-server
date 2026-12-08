@@ -15,6 +15,8 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, localcontext
 from typing import Any
 
 from xian_py import Wallet, XianAsync
+from xian_py.exception import TransportError, TxTimeoutError
+from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 
@@ -1030,15 +1032,32 @@ def _validate_plan(plan: dict[str, Any], allowed_operations: set[str]) -> list[d
     return calls
 
 
-def _check_plan_transaction(transaction: Any, call: dict[str, Any]) -> None:
-    if not isinstance(transaction, dict):
-        return
+def _check_plan_transaction(transaction: TransactionSubmission, call: dict[str, Any]) -> None:
     entrypoint = f"{call['contract']}.{call['function']}"
-    if transaction.get("accepted") is False:
-        raise ValueError(f"Transaction rejected for {entrypoint}: {transaction.get('message')}")
-    receipt = transaction.get("receipt")
-    if isinstance(receipt, dict) and receipt.get("success") is False:
-        raise ValueError(f"Transaction failed for {entrypoint}: {receipt.get('message')}")
+    if not transaction.finalized:
+        if transaction.admission == "rejected":
+            raise ValueError(f"Transaction rejected for {entrypoint}: {transaction.message}")
+        if not transaction.submitted:
+            raise ValueError(f"Transaction not submitted for {entrypoint}: {transaction.message}")
+        raise ValueError(
+            f"Transaction {transaction.tx_hash} for {entrypoint} may still execute. "
+            "Check its receipt before starting another plan."
+        )
+    if transaction.receipt is None:
+        raise ValueError(f"Finalized transaction for {entrypoint} has no receipt")
+    if not transaction.receipt.success:
+        raise ValueError(f"Transaction failed for {entrypoint}: {transaction.receipt.message}")
+
+
+def _plan_submission_error(exc: Exception, transactions: list[Any]) -> dict[str, Any]:
+    result = _error(f"Unable to submit DEX plan: {exc}")
+    if transactions:
+        result["transactions"] = transactions
+    if isinstance(exc, (TransportError, TxTimeoutError)):
+        pending_hash = exc.details.get("tx_hash")
+        if isinstance(pending_hash, str) and pending_hash:
+            result["pending_tx_hash"] = pending_hash
+    return result
 
 
 async def _simulate_plan_call(call: dict[str, Any], sender: str) -> Any:
@@ -1088,16 +1107,14 @@ async def _submit_plan(
             for call in calls:
                 if simulate:
                     simulations.append(await _simulate_plan_call(call, wallet.public_key))
-                transaction = normalize_for_transport(
-                    await xian.send_tx(
-                        call["contract"],
-                        call["function"],
-                        call["kwargs"],
-                        mode="checktx",
-                        wait_for_tx=True,
-                    )
+                transaction = await xian.send_tx(
+                    call["contract"],
+                    call["function"],
+                    call["kwargs"],
+                    mode="checktx",
+                    wait_for_tx=True,
                 )
-                transactions.append(transaction)
+                transactions.append(normalize_for_transport(transaction))
                 _check_plan_transaction(transaction, call)
         return {
             "plan_id": claimed.plan_id,
@@ -1113,10 +1130,7 @@ async def _submit_plan(
             "final_transaction": transactions[-1],
         }
     except Exception as exc:
-        result = _error(f"Unable to submit DEX plan: {exc}")
-        if transactions:
-            result["transactions"] = transactions
-        return result
+        return _plan_submission_error(exc, transactions)
 
 
 async def dex_submit_swap(

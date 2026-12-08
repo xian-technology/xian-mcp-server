@@ -77,7 +77,17 @@ async def test_dex_helper_quotes_and_submits_with_configured_signer(custody, mon
     class Client:
         async def send_tx(self, contract, function, kwargs):
             assert (contract, function) == ("con_dex_helper", side)
-            return {"accepted": True, "tx_hash": "trade"}
+            from xian_py.models import TransactionSubmission
+
+            return TransactionSubmission.from_dict(
+                {
+                    "submitted": True,
+                    "admission": "unknown",
+                    "finalized": False,
+                    "tx_hash": "trade",
+                    "mode": "checktx",
+                }
+            )
 
     @asynccontextmanager
     async def connect(*args, wallet, **kwargs):

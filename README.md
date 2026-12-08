@@ -229,6 +229,15 @@ retried. Wide cursors are returned as decimal strings.
 
 Use `tools/list` (see `test_requests.jsonl`) to discover the full schema.
 
+Signing tools report observed `admission` as `accepted`, `rejected`, or
+`unknown`. Use a submitted transaction's hash to look up its receipt when
+execution has not finalized. A submitted DEX plan advances to each following
+call only after the preceding call has a successful finalized receipt. If a
+call fails or remains unresolved, the plan stops and returns the transactions
+observed so far. A timeout or transport failure can also return
+`pending_tx_hash` for the unresolved call. Check its receipt before starting
+another plan.
+
 `buy_on_dex` and `sell_on_dex` call `con_dex_helper` on the direct pair. Each
 quotes the pair first and signs its own price bound: `buy_on_dex` signs
 `max_input` (quoted input plus the `slippage` percentage, rounded up) and

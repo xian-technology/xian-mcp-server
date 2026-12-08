@@ -70,4 +70,4 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "329a5dc3082558013e5f14b626bd77b68409b6d2" }
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "0bfad9aff41d4778ddfb6ccee02ea82084bf41df" }
