@@ -220,6 +220,17 @@ def test_http_bridge_requires_configured_token(monkeypatch):
     assert valid_response.status_code == 200
 
 
+def test_http_bridge_handles_a_nonascii_token_setting(monkeypatch):
+    _clear_http_security_env(monkeypatch)
+    monkeypatch.setenv(HTTP_TOKEN_ENV, "clé-locale")
+    client = TestClient(create_app(_demo_tool_specs()))
+
+    response = client.get("/tools", headers={"Authorization": "Bearer wrong"})
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
 def test_http_bridge_requires_token_for_non_loopback_bind(monkeypatch):
     _clear_http_security_env(monkeypatch)
 

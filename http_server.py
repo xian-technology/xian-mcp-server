@@ -113,7 +113,7 @@ def _require_http_auth(request: Request, *, bind_host: str) -> None:
     if (
         separator != " "
         or scheme.lower() != "bearer"
-        or not secrets.compare_digest(token, expected_token)
+        or not secrets.compare_digest(token.encode(), expected_token.encode())
     ):
         raise HTTPException(
             status_code=401,
