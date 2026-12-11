@@ -78,9 +78,12 @@ def _parse_int(value: Any, *, field: str) -> int:
     if isinstance(value, bool):
         raise ValueError(f"{field} must be an integer")
     try:
-        return int(value)
-    except (TypeError, ValueError) as ex:
+        parsed = int(value)
+    except (OverflowError, TypeError, ValueError) as ex:
         raise ValueError(f"{field} must be an integer") from ex
+    if not isinstance(value, str) and value != parsed:
+        raise ValueError(f"{field} must be an integer")
+    return parsed
 
 
 def _parse_positive_int(value: Any, *, field: str) -> int:

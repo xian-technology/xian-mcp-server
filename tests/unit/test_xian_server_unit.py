@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 from xian_py.models import TransactionReceipt, TransactionSubmission
@@ -1417,6 +1418,18 @@ class TestIndexedReadTools:
         assert await get_block("abc") == "❌ Error: Height must be an integer"
         assert await list_txs_for_block("") == "❌ Error: Block reference is required"
         assert await list_events("currency", "") == "❌ Error: Event is required"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("height", [12.5, float("inf")])
+    async def test_block_height_requires_an_exact_integer(self, monkeypatch, height):
+        lookup = AsyncMock(return_value={"height": 12})
+        monkeypatch.setattr("xian_server._call_indexed_read", lookup)
+
+        assert await get_block(height) == "❌ Error: Height must be an integer"
+        lookup.assert_not_awaited()
+
+        assert await get_block("12") == {"height": 12}
+        lookup.assert_awaited_once_with("get_block", 12)
 
 
 class TestTransportSerialization:
