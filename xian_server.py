@@ -139,7 +139,7 @@ async def _call_indexed_read(method_name: str, /, *args: Any, **kwargs: Any) -> 
 
 
 async def _fetch_rpc_json(path: str, params: dict[str, Any] | None = None) -> dict:
-    """Fetch a CometBFT RPC endpoint from the configured node."""
+    """Fetch a Comet-compatible RPC endpoint from the configured Xian node."""
     url = f"{NODE_URL.rstrip('/')}/{path.lstrip('/')}"
     async with aiohttp.ClientSession() as session:
         async with session.get(

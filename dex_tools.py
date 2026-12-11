@@ -1165,7 +1165,7 @@ async def dex_wait_live_event(
     signer: str = "",
     caller: str = "",
 ) -> dict[str, Any] | str:
-    """Wait for finalized DEX events directly from the CometBFT websocket.
+    """Wait for finalized DEX events directly from the node WebSocket.
 
     This is deliberately a bounded, non-durable live wait. It avoids the BDS
     indexing delay, but callers that need replay or restart-safe cursors must
@@ -1573,7 +1573,7 @@ DEX_TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "dex_wait_live_event",
         "description": (
-            "Wait for low-latency finalized DEX events over CometBFT WebSocket without BDS; "
+            "Wait for low-latency finalized DEX events over the node WebSocket without BDS; "
             "non-durable, so use dex_list_events for replay"
         ),
         "schema": {

@@ -36,7 +36,7 @@ flowchart LR
   Transport --> Catalog["Shared tool catalog"]
   Catalog --> SDK["xian-tech-py"]
   SDK --> Node["Xian node RPC"]
-  SDK --> Live["CometBFT live events"]
+  SDK --> Live["Xian live events"]
   SDK --> BDS["BDS indexed APIs"]
   Catalog --> Wallets["Local wallet operations"]
   Catalog --> Crypto["Local crypto helpers"]
@@ -201,7 +201,8 @@ server that uses the `TOOL_SPECS` pattern; see the source for the
   expected for any value-moving operation; see [CLAUDE.md](CLAUDE.md).
 - **`xian-tech-py` is the only SDK.** All blockchain interactions go
   through `xian-tech-py`'s sync / async clients. Live DEX waits use its
-  CometBFT WebSocket watcher, while indexed reads wrap its BDS surface.
+  WebSocket watcher, while indexed reads wrap its BDS surface. Malachite
+  serves the Comet-compatible subscription protocol used by the watcher.
 - **Read-mostly indexed surface.** BDS-backed reads (blocks, txs, events,
   state history) are read-only and most useful when pointed
   at a node with BDS-backed indexed APIs enabled.
