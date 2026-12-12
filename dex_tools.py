@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, localcontext
+from itertools import batched
 from typing import Any
 
 from xian_py import Wallet, XianAsync
@@ -24,7 +25,9 @@ from serialization import (
     AMOUNT_SCHEMA,
     MAX_SAFE_JSON_INTEGER,
     exact_amount,
+    non_negative_int,
     normalize_for_transport,
+    positive_int,
 )
 from transaction_signer import signer_available, transaction_wallet
 from xian_connection import (
@@ -87,32 +90,8 @@ def _wire_amount(value: ContractingDecimal) -> dict[str, str]:
     return {"__fixed__": canonical_fixed(value)}
 
 
-def _positive_int(value: Any, *, field: str) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field} must be a positive integer")
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field} must be a positive integer") from exc
-    if parsed <= 0:
-        raise ValueError(f"{field} must be a positive integer")
-    return parsed
-
-
-def _non_negative_int(value: Any, *, field: str) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field} must be a non-negative integer")
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field} must be a non-negative integer") from exc
-    if parsed < 0:
-        raise ValueError(f"{field} must be a non-negative integer")
-    return parsed
-
-
 def _slippage_bps(value: Any) -> int:
-    parsed = _non_negative_int(value, field="Slippage bps")
+    parsed = non_negative_int(value, field="Slippage bps")
     if parsed > 10_000:
         raise ValueError("Slippage bps must not exceed 10000")
     return parsed
@@ -147,36 +126,29 @@ async def _state(contract: str, variable: str, *keys: Any) -> Any:
         return await xian.get_state(contract, variable, *keys)
 
 
-async def _pair_record(pair_id: int) -> dict[str, Any] | None:
-    values = await asyncio.gather(
-        *(
-            _state(PAIRS_CONTRACT, "pairs", pair_id, field)
-            for field in (
-                "token0",
-                "token1",
-                "reserve0",
-                "reserve1",
-                "totalSupply",
-                "lpToken",
-                "blockTimestampLast",
-                "creationTime",
-            )
-        )
-    )
-    token0, token1 = values[:2]
-    if token0 in (None, 0) or token1 in (None, 0):
+async def _pool_snapshot(pair_id: int) -> dict[str, Any] | None:
+    """Read both reserves and the supply at the same committed height."""
+    pool = await _call(PAIRS_CONTRACT, "getPoolSnapshot", pair=pair_id)
+    if pool is None:
         return None
     return {
         "pair_id": pair_id,
-        "token0": str(token0),
-        "token1": str(token1),
-        "reserve0": ContractingDecimal(values[2] or 0),
-        "reserve1": ContractingDecimal(values[3] or 0),
-        "total_supply": ContractingDecimal(values[4] or 0),
-        "lp_token": None if values[5] in (None, 0) else str(values[5]),
-        "block_timestamp_last": values[6],
-        "creation_time": values[7],
+        "token0": pool["token0"],
+        "token1": pool["token1"],
+        "reserve0": ContractingDecimal(pool["reserve0"] or 0),
+        "reserve1": ContractingDecimal(pool["reserve1"] or 0),
+        "total_supply": ContractingDecimal(pool["totalSupply"] or 0),
+        "block_timestamp_last": pool["blockTimestampLast"],
+        "creation_time": pool["creationTime"],
     }
+
+
+async def _pair_record(pair_id: int) -> dict[str, Any] | None:
+    pool = await _pool_snapshot(pair_id)
+    if pool is None:
+        return None
+    lp_token = await _state(PAIRS_CONTRACT, "pairs", pair_id, "lpToken")
+    return {**pool, "lp_token": None if lp_token in (None, 0) else str(lp_token)}
 
 
 async def dex_get_pair(
@@ -189,21 +161,15 @@ async def dex_get_pair(
         if pair_id is None:
             if not token_a.strip() or not token_b.strip():
                 return _error("Provide pair_id or both token_a and token_b")
-            resolved = await _call(
-                PAIRS_CONTRACT,
-                "pairFor",
-                tokenA=token_a.strip(),
-                tokenB=token_b.strip(),
-            )
-            if resolved in (None, 0):
+            pair_id = await _pair_id_for_tokens(token_a.strip(), token_b.strip())
+            if pair_id is None:
                 return {
                     "found": False,
                     "token_a": token_a.strip(),
                     "token_b": token_b.strip(),
                 }
-            pair_id = _positive_int(resolved, field="Pair id")
         else:
-            pair_id = _positive_int(pair_id, field="Pair id")
+            pair_id = positive_int(pair_id, field="Pair id")
         pair = await _pair_record(pair_id)
         return {"found": pair is not None, "pair": pair}
     except Exception as exc:
@@ -217,8 +183,8 @@ async def dex_list_pairs(
 ) -> dict[str, Any] | str:
     """List canonical pairs directly from con_pairs state."""
     try:
-        limit = _positive_int(limit, field="Limit")
-        offset = _non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
         if limit > MAX_ROUTE_PAIRS:
             return _error(f"Limit must not exceed {MAX_ROUTE_PAIRS}")
         total = int(await _state(PAIRS_CONTRACT, "pairs_num") or 0)
@@ -243,19 +209,26 @@ async def dex_list_pairs(
         return _error(f"Unable to list DEX pairs: {exc}")
 
 
-async def _all_pairs() -> list[dict[str, Any]]:
-    total = int(await _state(PAIRS_CONTRACT, "pairs_num") or 0)
-    if total > MAX_ROUTE_PAIRS:
-        raise ValueError(
-            f"DEX has {total} pairs; pass an explicit path because automatic routing is capped at "
-            f"{MAX_ROUTE_PAIRS} pairs"
-        )
-    records = await asyncio.gather(*(_pair_record(pair_id) for pair_id in range(1, total + 1)))
-    return [pair for pair in records if pair is not None]
+async def _route_pools(path: list[int] | None) -> dict[int, dict[str, Any]]:
+    if path:
+        ids = dict.fromkeys(path)
+    else:
+        total = int(await _state(PAIRS_CONTRACT, "pairs_num") or 0)
+        if total > MAX_ROUTE_PAIRS:
+            raise ValueError(
+                f"DEX has {total} pairs; pass an explicit path because automatic routing is capped at "
+                f"{MAX_ROUTE_PAIRS} pairs"
+            )
+        ids = range(1, total + 1)
+    pools = {}
+    for batch in batched(ids, CLIENT_CONFIG.transport.connection_limit):
+        records = await asyncio.gather(*(_pool_snapshot(pair_id) for pair_id in batch))
+        pools.update((pool["pair_id"], pool) for pool in records if pool is not None)
+    return pools
 
 
 def _routes(
-    pairs: list[dict[str, Any]],
+    pairs: Iterable[dict[str, Any]],
     token_in: str,
     token_out: str,
     max_hops: int,
@@ -370,6 +343,8 @@ async def _quote_path_exact_in(
 ) -> dict[str, Any]:
     hops, token_out = _route_hops(pairs_by_id, token_in, path)
     amount = await _normalize_amount(amount_in, token_in)
+    if amount <= 0:
+        raise ValueError(f"Input rounds to zero for {token_in}")
     amounts = [amount]
     mid_amount = amount
     detailed: list[dict[str, Any]] = []
@@ -380,6 +355,8 @@ async def _quote_path_exact_in(
         amount_with_fee = amount * multiplier
         output = (amount_with_fee * reserve_out) / (reserve_in + amount_with_fee)
         output = await _normalize_amount(output, hop["token_out"])
+        if output <= 0:
+            raise ValueError(f"Output rounds to zero for {hop['token_out']}")
         mid_amount = mid_amount * reserve_out / reserve_in
         detailed.append({**hop, "amount_in": amount, "amount_out": output})
         amount = output
@@ -470,6 +447,26 @@ async def _quote_path_exact_out(
     }
 
 
+async def _quote_routes(
+    token_in: str, token_out: str, path: list[int] | None, max_hops: int
+) -> tuple[dict[int, dict[str, Any]], list[list[int]]]:
+    if not token_in or not token_out or token_in == token_out:
+        raise ValueError("token_in and token_out must be different non-empty contracts")
+    max_hops = positive_int(max_hops, field="Max hops")
+    if max_hops > 5:
+        raise ValueError("Max hops must not exceed 5")
+    if path is not None:
+        if not isinstance(path, list) or not path:
+            raise ValueError("Path must be a non-empty list of pair ids")
+        path = [positive_int(item, field="Path pair id") for item in path]
+        return await _route_pools(path), [path]
+    pairs_by_id = await _route_pools(None)
+    paths = _routes(pairs_by_id.values(), token_in, token_out, max_hops)
+    if not paths:
+        raise ValueError(f"No liquid route from {token_in} to {token_out}")
+    return pairs_by_id, paths
+
+
 async def _quote(
     *,
     kind: str,
@@ -480,34 +477,15 @@ async def _quote(
     account: str,
     max_hops: int,
 ) -> dict[str, Any]:
-    token_in = token_in.strip()
-    token_out = token_out.strip()
-    if not token_in or not token_out or token_in == token_out:
-        raise ValueError("token_in and token_out must be different non-empty contracts")
+    token_in, token_out = token_in.strip(), token_out.strip()
     amount_value = _decimal(amount, field="Amount", positive=True)
-    max_hops = _positive_int(max_hops, field="Max hops")
-    if max_hops > 5:
-        raise ValueError("Max hops must not exceed 5")
-    pairs = await _all_pairs()
-    pairs_by_id = {pair["pair_id"]: pair for pair in pairs}
-    paths = (
-        [[_positive_int(item, field="Path pair id") for item in path]]
-        if path
-        else _routes(pairs, token_in, token_out, max_hops)
-    )
-    if not paths:
-        raise ValueError(f"No liquid route from {token_in} to {token_out}")
+    pairs_by_id, paths = await _quote_routes(token_in, token_out, path, max_hops)
     fee = await _fee_bps(account)
+    quote_path = _quote_path_exact_in if kind == "exact_in" else _quote_path_exact_out
     quotes = []
     for candidate in paths:
         try:
-            quote = (
-                await _quote_path_exact_in(pairs_by_id, token_in, candidate, amount_value, fee)
-                if kind == "exact_in"
-                else await _quote_path_exact_out(
-                    pairs_by_id, token_in, candidate, amount_value, fee
-                )
-            )
+            quote = await quote_path(pairs_by_id, token_in, candidate, amount_value, fee)
             if quote["token_out"] == token_out:
                 quotes.append(quote)
         except ValueError:
@@ -515,11 +493,15 @@ async def _quote(
                 raise
     if not quotes:
         raise ValueError(f"No valid route from {token_in} to {token_out}")
-    if kind == "exact_in":
-        quotes.sort(key=lambda quote: (-quote["amount_out"], len(quote["path"]), quote["path"]))
-    else:
-        quotes.sort(key=lambda quote: (quote["amount_in"], len(quote["path"]), quote["path"]))
-    best = quotes[0]
+    return _best_quote(quotes, kind, account)
+
+
+def _best_quote(quotes: list[dict[str, Any]], kind: str, account: str) -> dict[str, Any]:
+    def rank(quote):
+        price = -quote["amount_out"] if kind == "exact_in" else quote["amount_in"]
+        return price, len(quote["path"]), quote["path"]
+
+    best = min(quotes, key=rank)
     best["account"] = account.strip() or None
     best["route_candidates_considered"] = len(quotes)
     warnings = best.setdefault("warnings", [])
@@ -738,9 +720,14 @@ async def dex_plan_swap(
         return _error(f"Unable to plan swap: {exc}")
 
 
-async def _pair_for_tokens(token_a: str, token_b: str) -> dict[str, Any] | None:
+async def _pair_id_for_tokens(token_a: str, token_b: str) -> int | None:
     pair_id = await _call(PAIRS_CONTRACT, "pairFor", tokenA=token_a, tokenB=token_b)
-    return None if pair_id in (None, 0) else await _pair_record(int(pair_id))
+    return None if pair_id in (None, 0) else positive_int(pair_id, field="Pair id")
+
+
+async def _pair_for_tokens(token_a: str, token_b: str) -> dict[str, Any] | None:
+    pair_id = await _pair_id_for_tokens(token_a, token_b)
+    return None if pair_id is None else await _pair_record(pair_id)
 
 
 HELPER_SLIPPAGE_LIMIT = Decimal(100)
@@ -763,8 +750,8 @@ async def helper_trade_bounds(
     """
     if not 0 <= slippage_percent < HELPER_SLIPPAGE_LIMIT:
         raise ValueError("Slippage must be at least 0 and below 100 percent")
-    pair = await _pair_for_tokens(sell_token, buy_token)
-    if pair is None:
+    pair_id = await _pair_id_for_tokens(sell_token, buy_token)
+    if pair_id is None:
         raise ValueError(f"No DEX pair exists for {sell_token} and {buy_token}")
     kind = "exact_out" if side == "buy" else "exact_in"
     quote = await _quote(
@@ -772,7 +759,7 @@ async def helper_trade_bounds(
         token_in=sell_token,
         token_out=buy_token,
         amount=amount,
-        path=[pair["pair_id"]],
+        path=[pair_id],
         account=account,
         max_hops=1,
     )
@@ -1189,7 +1176,7 @@ async def dex_wait_live_event(
             raise ValueError("Timeout seconds must be positive")
         if timeout > 120:
             return _error("Timeout seconds must not exceed 120")
-        max_events = _positive_int(max_events, field="Max events")
+        max_events = positive_int(max_events, field="Max events")
         if max_events > 50:
             return _error("Max events must not exceed 50")
 
@@ -1280,10 +1267,10 @@ async def dex_list_events(
 ) -> dict[str, Any] | str:
     """List canonical DEX events, optionally across pair/router contracts."""
     try:
-        limit = _positive_int(limit, field="Limit")
+        limit = positive_int(limit, field="Limit")
         if limit > 500:
             return _error("Limit must not exceed 500")
-        cursor = None if after_id is None else _non_negative_int(after_id, field="After id")
+        cursor = None if after_id is None else non_negative_int(after_id, field="After id")
         sources = _dex_event_sources(contract.strip(), event.strip())
         async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
             batches = await asyncio.gather(

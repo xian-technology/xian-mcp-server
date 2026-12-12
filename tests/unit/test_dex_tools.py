@@ -70,10 +70,31 @@ def _submission(tx_hash, *, admission="accepted", finalized=True, success=True, 
     )
 
 
+def _pool_fields(pair_id):
+    pair = PAIRS[pair_id - 1]
+    return {
+        "token0": pair["token0"],
+        "token1": pair["token1"],
+        "reserve0": str(pair["reserve0"]),
+        "reserve1": str(pair["reserve1"]),
+        "totalSupply": str(pair["total_supply"]),
+        "lpToken": pair["lp_token"],
+        "blockTimestampLast": pair["block_timestamp_last"],
+        "creationTime": pair["creation_time"],
+    }
+
+
 @pytest.fixture
 def quote_chain(monkeypatch):
-    async def all_pairs():
-        return PAIRS
+    reads = []
+
+    async def state(contract, variable, *keys):
+        assert contract == "con_pairs"
+        reads.append((variable, *keys))
+        if variable == "pairs_num":
+            return len(PAIRS)
+        pair_id, field = keys
+        return _pool_fields(pair_id)[field]
 
     async def fee_bps(account: str):
         assert account == TEST_ADDRESS
@@ -83,6 +104,15 @@ def quote_chain(monkeypatch):
         return None
 
     async def router(contract: str, function: str, **kwargs: Any):
+        if (contract, function) == ("con_pairs", "pairFor"):
+            reads.append(("pairFor", kwargs["tokenA"], kwargs["tokenB"]))
+            return 1
+        if (contract, function) == ("con_pairs", "getPoolSnapshot"):
+            pair_id = kwargs["pair"]
+            reads.append(("snapshot", pair_id))
+            if pair_id > len(PAIRS):
+                return None
+            return _pool_fields(pair_id)
         assert (contract, function) == ("con_dex", "getAmountIn")
         multiplier = Decimal(10_000 - kwargs["feeBps"]) / 10_000
         out = Decimal(str(kwargs["amountOut"]))
@@ -90,10 +120,92 @@ def quote_chain(monkeypatch):
         reserve_out = Decimal(str(kwargs["reserveOut"]))
         return ContractingDecimal(reserve_in * out / ((reserve_out - out) * multiplier))
 
-    monkeypatch.setattr(dex_tools, "_all_pairs", all_pairs)
+    monkeypatch.setattr(dex_tools, "_state", state)
     monkeypatch.setattr(dex_tools, "_fee_bps", fee_bps)
     monkeypatch.setattr(dex_tools, "_token_precision", precision)
     monkeypatch.setattr(dex_tools, "_call", router)
+    return reads
+
+
+@pytest.mark.parametrize("path", [[], [1.5], [True]])
+async def test_invalid_explicit_path_does_not_quote_a_different_route(quote_chain, path):
+    result = await dex_tools.dex_quote_exact_in(
+        "token_a", "token_b", "5", path=path, account=TEST_ADDRESS
+    )
+    assert result["ok"] is False
+    assert "path" in result["error"].lower()
+    assert quote_chain == []
+
+
+async def test_dex_list_does_not_truncate_fractional_offsets(quote_chain):
+    result = await dex_tools.dex_list_pairs(offset=0.5)
+    assert result["ok"] is False
+    assert "Offset" in result["error"]
+    assert quote_chain == []
+
+
+async def test_explicit_route_only_reads_its_pairs_above_discovery_cap(quote_chain, monkeypatch):
+    monkeypatch.setattr(dex_tools, "MAX_ROUTE_PAIRS", 1)
+    quote = await dex_tools.dex_quote_exact_in(
+        "token_b", "token_c", "5", path=[2], account=TEST_ADDRESS
+    )
+    assert quote["path"] == [2]
+    assert quote["amount_out"] > 0
+    assert quote_chain == [("snapshot", 2)]
+    automatic = await dex_tools.dex_quote_exact_in("token_b", "token_c", "5", account=TEST_ADDRESS)
+    assert "explicit path" in automatic["error"]
+
+
+async def test_automatic_routes_pick_best_price_in_both_directions(quote_chain, monkeypatch):
+    # The direct pool is less liquid in the output token than the two-hop route.
+    direct = {**PAIRS[0], "pair_id": 3, "token1": "token_c", "reserve1": 500}
+    monkeypatch.setattr(__name__ + ".PAIRS", [*PAIRS, direct])
+    monkeypatch.setattr(dex_tools, "MAX_ROUTE_PAIRS", 3)
+    for quote in (dex_tools.dex_quote_exact_in, dex_tools.dex_quote_exact_out):
+        result = await quote("token_a", "token_c", "0.5", account=TEST_ADDRESS, max_hops=5)
+        assert result["path"] == [1, 2]
+        assert result["route_candidates_considered"] == 2
+
+        one_hop = await quote("token_a", "token_c", "0.5", account=TEST_ADDRESS, max_hops=1)
+        assert one_hop["path"] == [3]
+        assert one_hop["route_candidates_considered"] == 1
+
+
+async def test_direct_trade_reads_only_the_requested_pool_once(quote_chain):
+    bounds = await dex_tools.helper_trade_bounds(
+        side="sell",
+        sell_token="token_a",
+        buy_token="token_b",
+        amount=Decimal("3"),
+        slippage_percent=Decimal("1"),
+        account=TEST_ADDRESS,
+    )
+    assert bounds["bound_name"] == "min_out"
+    assert bounds["bound"] > 0
+    assert quote_chain == [("pairFor", "token_a", "token_b"), ("snapshot", 1)]
+
+
+async def test_pair_lookup_preserves_snapshot_fields_and_lp_binding(quote_chain):
+    result = await dex_tools.dex_get_pair(pair_id=1)
+    assert normalize_for_transport(result) == {
+        "found": True,
+        "pair": {**PAIRS[0], "reserve0": "1000", "reserve1": "1000", "total_supply": "100"},
+    }
+    assert quote_chain == [("snapshot", 1), ("pairs", 1, "lpToken")]
+    assert await dex_tools.dex_get_pair(pair_id=99) == {"found": False, "pair": None}
+
+
+@pytest.mark.parametrize("token", ["token_a", "token_b"])
+async def test_exact_in_rejects_zero_after_token_rounding(quote_chain, monkeypatch, token):
+    async def precision(name):
+        return 0 if name == token else None
+
+    monkeypatch.setattr(dex_tools, "_token_precision", precision)
+    result = await dex_tools.dex_quote_exact_in(
+        "token_a", "token_b", "0.5", path=[1], account=TEST_ADDRESS
+    )
+    assert result["ok"] is False
+    assert token in result["error"]
 
 
 @pytest.mark.asyncio
@@ -103,8 +215,11 @@ async def test_exact_out_quote_is_the_routers_own_minimal_input(quote_chain, mon
     # bound built from it reverts on-chain.
     calls = []
     router_input = ContractingDecimal("111.445447453240842747299123567622")
+    call = dex_tools._call
 
     async def router(contract: str, function: str, **kwargs: Any):
+        if contract == "con_pairs":
+            return await call(contract, function, **kwargs)
         calls.append((contract, function, kwargs))
         return router_input
 

@@ -15,8 +15,8 @@ from tests.shared import TEST_DEX_BASE, TEST_DEX_TOKEN, TEST_PRIVATE_KEY
 def market(monkeypatch):
     calls = {"quotes": [], "sent": []}
 
-    async def pair_for_tokens(token_a, token_b):
-        return {"pair_id": 7, "token0": token_a, "token1": token_b}
+    async def pair_id_for_tokens(token_a, token_b):
+        return 7
 
     async def quote(*, kind, token_in, token_out, amount, path, account, max_hops):
         calls["quotes"].append(
@@ -44,7 +44,7 @@ def market(monkeypatch):
         calls["sent"].append(kwargs)
         return {"tx_hash": "ABC", "submitted": True}
 
-    monkeypatch.setattr(dex_tools, "_pair_for_tokens", pair_for_tokens)
+    monkeypatch.setattr(dex_tools, "_pair_id_for_tokens", pair_id_for_tokens)
     monkeypatch.setattr(dex_tools, "_quote", quote)
     monkeypatch.setattr(dex_tools, "_token_precision", precision)
     monkeypatch.setattr(xian_server, "_submit_transaction", submit_transaction)
@@ -126,7 +126,7 @@ async def test_trade_refuses_when_pair_is_missing(market, monkeypatch):
     async def no_pair(token_a, token_b):
         return None
 
-    monkeypatch.setattr(dex_tools, "_pair_for_tokens", no_pair)
+    monkeypatch.setattr(dex_tools, "_pair_id_for_tokens", no_pair)
     result = await xian_server.sell_on_dex(
         private_key=TEST_PRIVATE_KEY, sell_token=TEST_DEX_TOKEN, buy_token=TEST_DEX_BASE, amount="1"
     )

@@ -37,7 +37,14 @@ from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 import dex_tools
 from dex_tools import DEX_TOOL_SPECS
 from logging_setup import configure_logging, exception_context, request_context
-from serialization import AMOUNT_SCHEMA, exact_amount, include_raw_payloads, normalize_for_transport
+from serialization import (
+    AMOUNT_SCHEMA,
+    exact_amount,
+    include_raw_payloads,
+    non_negative_int,
+    normalize_for_transport,
+    positive_int,
+)
 from transaction_signer import signer_available, transaction_wallet
 from xian_connection import (
     CHAIN_ID,
@@ -83,41 +90,15 @@ def _unsafe_wallet_tools_enabled() -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _parse_int(value: Any, *, field: str) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field} must be an integer")
-    try:
-        parsed = int(value)
-    except (OverflowError, TypeError, ValueError) as ex:
-        raise ValueError(f"{field} must be an integer") from ex
-    if not isinstance(value, str) and value != parsed:
-        raise ValueError(f"{field} must be an integer")
-    return parsed
-
-
-def _parse_positive_int(value: Any, *, field: str) -> int:
-    parsed = _parse_int(value, field=field)
-    if parsed <= 0:
-        raise ValueError(f"{field} must be positive")
-    return parsed
-
-
-def _parse_non_negative_int(value: Any, *, field: str) -> int:
-    parsed = _parse_int(value, field=field)
-    if parsed < 0:
-        raise ValueError(f"{field} must be zero or greater")
-    return parsed
-
-
 def _normalize_block_ref(block_ref: str | int | None) -> str | int:
     if isinstance(block_ref, str):
         ref = block_ref.strip()
         if not ref:
             raise ValueError("Block reference is required")
         if ref.isdigit():
-            return _parse_positive_int(ref, field="Block reference")
+            return positive_int(ref, field="Block reference")
         return ref
-    return _parse_positive_int(block_ref, field="Block reference")
+    return positive_int(block_ref, field="Block reference")
 
 
 def _repair_indexed_payload(value: Any, *, include_raw: bool) -> Any:
@@ -777,8 +758,8 @@ async def list_blocks(
 ) -> list[dict[str, Any]] | str:
     """List indexed blocks with pagination."""
     try:
-        limit = _parse_positive_int(limit, field="Limit")
-        offset = _parse_non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -803,7 +784,7 @@ async def list_blocks(
 async def get_block(height: int) -> dict[str, Any] | None | str:
     """Get an indexed block by height."""
     try:
-        height = _parse_positive_int(height, field="Height")
+        height = positive_int(height, field="Height")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -909,8 +890,8 @@ async def list_txs_by_sender(
         return "❌ Error: Sender is required"
 
     try:
-        limit = _parse_positive_int(limit, field="Limit")
-        offset = _parse_non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -948,8 +929,8 @@ async def list_txs_by_contract(
         return "❌ Error: Contract is required"
 
     try:
-        limit = _parse_positive_int(limit, field="Limit")
-        offset = _parse_non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -1003,10 +984,10 @@ async def list_events(
         return "❌ Error: Event is required"
 
     try:
-        limit = _parse_positive_int(limit, field="Limit")
-        offset = _parse_non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
         if after_id is not None:
-            after_id = _parse_non_negative_int(after_id, field="After ID")
+            after_id = non_negative_int(after_id, field="After ID")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -1034,8 +1015,8 @@ async def get_state_history(
         return "❌ Error: State key is required"
 
     try:
-        limit = _parse_positive_int(limit, field="Limit")
-        offset = _parse_non_negative_int(offset, field="Offset")
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
@@ -1122,6 +1103,10 @@ async def _submission_result(request: Awaitable[TransactionSubmission]) -> dict[
             "nonce": exc.details.get("nonce"),
         }
 
+    return _submission_outcome(submission)
+
+
+def _submission_outcome(submission: TransactionSubmission) -> dict[str, Any]:
     outcome = normalize_for_transport(submission)
     receipt = submission.receipt
     if (

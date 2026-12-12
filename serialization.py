@@ -17,6 +17,32 @@ AMOUNT_SCHEMA = {"type": ["string", "integer"]}
 MAX_SAFE_JSON_INTEGER = (1 << 53) - 1
 
 
+def _parse_int(value: Any, *, field: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be an integer")
+    try:
+        parsed = int(value)
+    except (OverflowError, TypeError, ValueError) as ex:
+        raise ValueError(f"{field} must be an integer") from ex
+    if not isinstance(value, str) and value != parsed:
+        raise ValueError(f"{field} must be an integer")
+    return parsed
+
+
+def positive_int(value: Any, *, field: str) -> int:
+    parsed = _parse_int(value, field=field)
+    if parsed <= 0:
+        raise ValueError(f"{field} must be positive")
+    return parsed
+
+
+def non_negative_int(value: Any, *, field: str) -> int:
+    parsed = _parse_int(value, field=field)
+    if parsed < 0:
+        raise ValueError(f"{field} must be zero or greater")
+    return parsed
+
+
 def exact_amount(value: Any, *, field: str, positive: bool = False) -> Decimal:
     try:
         amount = Decimal(canonical_fixed(value))
