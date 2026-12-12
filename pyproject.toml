@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-mcp-server"
-version = "0.1.3"
+version = "0.1.4"
 description = "MCP and HTTP server for interacting with the Xian blockchain"
 readme = "README.md"
 license = "MIT"
@@ -19,7 +19,7 @@ dependencies = [
   "mcp[cli]>=1.30.0,<2",
   "uvicorn>=0.46.0,<0.47",
   "xian-tech-runtime-types>=0.1.6,<0.2",
-  "xian-tech-py[eth,hd,hybrid]>=0.7.0,<0.8",
+  "xian-tech-py[eth,hd,hybrid]==0.7.0",
 ]
 
 [project.optional-dependencies]
@@ -60,14 +60,3 @@ target-version = "py314"
 
 [tool.ruff.lint]
 select = ["F", "I"]
-
-# The SDK's workspace uses relative sibling sources. Resolve its account primitives
-# from this immutable revision and its published runtime on standalone installs.
-[tool.uv]
-override-dependencies = [
-  "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting.git@15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f#subdirectory=packages/xian-accounts",
-  "xian-tech-runtime-types==0.1.6",
-]
-
-[tool.uv.sources]
-xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "798f92ade35ea7ff50ba49f1aabd708ae2e87ee9" }

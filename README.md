@@ -305,7 +305,8 @@ For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLI
 ## Validation
 
 The standard setup uses locked dependencies and works without sibling
-checkouts. The lock pins the SDK and account primitives to immutable Git revisions. Mnemonic tools use the SDK’s
+checkouts. The lockfile pins the SDK and account packages from PyPI and
+verifies their distribution hashes. Mnemonic tools use the SDK’s
 `Wallet.from_mnemonic` API for canonical indexed Xian accounts.
 
 ```bash

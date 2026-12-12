@@ -2,8 +2,8 @@
 
 ## Validation
 
-- Set up with `uv sync --frozen --extra dev`. The lockfile pins the SDK's Git
-  revision with its `eth` and `hd` extras. No sibling checkout is required.
+- Set up with `uv sync --frozen --extra dev`. The lockfile pins the published
+  SDK with its `eth`, `hd` and `hybrid` extras. No sibling checkout is required.
   Keep the standalone install path covered by CI.
 - For explicit sibling SDK validation, follow the README override commands
   and use `uv run --no-sync` so uv preserves that temporary override.
