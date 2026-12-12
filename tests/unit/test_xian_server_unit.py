@@ -939,7 +939,7 @@ class TestCompatibilityRegressions:
             async def __aexit__(self, *_args):
                 return False
 
-            async def send_tx(self, contract, function, kwargs):
+            async def send_tx(self, contract, function, kwargs, **_options):
                 assert contract == "currency"
                 assert function == "transfer"
                 assert kwargs == {"to": "receiver", "amount": 1}
@@ -970,6 +970,7 @@ class TestCompatibilityRegressions:
 
         assert isinstance(result, dict)
         assert result["submitted"] is True
+        assert result["status"] == "pending"
         assert result["admission"] == "unknown"
         assert result["finalized"] is False
         assert result["tx_hash"] == "abc"
@@ -1056,7 +1057,7 @@ class TestCompatibilityRegressions:
             async def __aexit__(self, *_args):
                 return False
 
-            async def send(self, amount, to_address, token):
+            async def send(self, amount, to_address, token, **_options):
                 assert amount == 5
                 assert to_address == "receiver"
                 assert token == "currency"
@@ -1512,7 +1513,7 @@ class TestSubmissionToolDescriptions:
 
         for name in ("send_transaction", "send_tokens", "buy_on_dex", "sell_on_dex"):
             description = tools[name].description
-            assert "before execution" in description, name
+            assert "rejected, pending, or committed" in description, name
             assert "get_transaction" in description, name
 
 
@@ -1629,6 +1630,29 @@ class _RejectingXianAsync:
 class TestToolErrorFlags:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        ("receipt_hash", "status"), [("TX", "committed"), ("OTHER", "pending")]
+    )
+    async def test_only_a_matching_receipt_establishes_execution(self, receipt_hash, status):
+        async def submit():
+            return TransactionSubmission.from_dict(
+                {
+                    "submitted": True,
+                    "admission": "accepted",
+                    "finalized": True,
+                    "tx_hash": "TX",
+                    "receipt": {"tx_hash": receipt_hash, "success": False},
+                }
+            )
+
+        outcome = await xian_server._submission_result(submit())
+        assert outcome["status"] == status
+        if status == "committed":
+            assert outcome["receipt"]["success"] is False
+        else:
+            assert outcome["receipt"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         ("tool", "arguments"),
         [
             (
@@ -1640,7 +1664,7 @@ class TestToolErrorFlags:
             ("sell_on_dex", {"sell_token": TEST_DEX_TOKEN, "amount": "1"}),
         ],
     )
-    async def test_checktx_rejections_are_tool_errors_with_the_reason(
+    async def test_checktx_rejections_have_a_structured_outcome_with_the_reason(
         self, monkeypatch, tool, arguments
     ):
         monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
@@ -1649,10 +1673,28 @@ class TestToolErrorFlags:
 
         result = await xian_server.call_tool(tool, {"private_key": TEST_PRIVATE_KEY, **arguments})
 
-        assert result.isError is True
-        assert result.content[0].text == (
-            f"Error: {tool}: Error: transaction rejected at CheckTx: sender has too few chi"
-        )
+        assert isinstance(result, list)
+        outcome = json.loads(result[0].text)
+        assert outcome["status"] == "rejected"
+        assert outcome["message"] == "sender has too few chi"
+
+    @pytest.mark.asyncio
+    async def test_missing_broadcast_reply_reports_the_exact_prepared_hash(self, monkeypatch):
+        from xian_py.exception import TransportError
+
+        tx_hash = "A" * 64
+
+        class NoReply(_RejectingXianAsync):
+            async def send_tx(self, *args, **kwargs):
+                assert kwargs["wait_for_tx"] is False
+                raise TransportError("connection lost", details={"tx_hash": tx_hash, "nonce": 9})
+
+        monkeypatch.setattr(xian_server, "XianAsync", NoReply)
+        outcome = await send_transaction(TEST_PRIVATE_KEY, "currency", "transfer", {"amount": 1})
+        assert outcome["status"] == "pending"
+        assert outcome["admission"] == "unknown"
+        assert outcome["tx_hash"] == tx_hash
+        assert outcome["nonce"] == 9
 
     @pytest.mark.asyncio
     async def test_missing_dex_pair_is_a_tool_error(self, monkeypatch):

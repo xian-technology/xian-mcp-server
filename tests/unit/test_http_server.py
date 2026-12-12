@@ -1,9 +1,43 @@
 import pytest
 from fastapi.testclient import TestClient
+from xian_py.exception import TransportError
 from xian_py.models import TransactionReceipt, TransactionSubmission
 
 from http_server import HTTP_CORS_ORIGINS_ENV, HTTP_TOKEN_ENV, create_app
 from tool_policy import UNSAFE_WALLET_TOOLS_ENV
+
+
+def test_http_send_reports_pending_after_a_lost_broadcast_reply(monkeypatch):
+    import xian_server
+
+    _clear_http_security_env(monkeypatch)
+    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
+    tx_hash = "A" * 64
+
+    class Client:
+        def __init__(self, *_args, **options):
+            assert options["config"].retry.max_attempts == 1
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def send_tx(self, *_args, **_kwargs):
+            raise TransportError("connection lost", details={"tx_hash": tx_hash, "nonce": 9})
+
+    monkeypatch.setattr(xian_server, "XianAsync", Client)
+    response = TestClient(create_app()).post(
+        "/tools/send_transaction",
+        json={"private_key": "11" * 32, "contract": "currency", "function": "transfer"},
+        headers={"Authorization": "Bearer dev-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "result": {"status": "pending", "admission": "unknown", "tx_hash": tx_hash, "nonce": 9}
+    }
 
 
 def _clear_http_security_env(monkeypatch):

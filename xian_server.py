@@ -16,8 +16,10 @@ import asyncio
 import json
 import logging
 import os
+import re
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Context, Decimal
 from typing import Any, Awaitable, Callable, Dict, List
@@ -28,6 +30,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
+from xian_py.exception import RpcError, TransportError, TxTimeoutError
 from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
@@ -41,6 +44,7 @@ from transaction_signer import signer_available, transaction_wallet
 from xian_connection import CHAIN_ID, CLIENT_CONFIG, NODE_URL, fetch_graphql
 
 logger = logging.getLogger("xian-server")
+SUBMISSION_CONFIG = replace(CLIENT_CONFIG, retry=replace(CLIENT_CONFIG.retry, max_attempts=1))
 
 # Configuration
 UNSAFE_WALLET_TOOLS_ENV = "XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS"
@@ -1099,22 +1103,44 @@ async def get_state_for_block(
         return f"❌ Error getting state for block: {str(ex)}"
 
 
-def _submission_result(submission: TransactionSubmission) -> dict[str, Any] | str:
-    """Report observed admission and include a submitted hash for receipt lookup."""
-    if not submission.finalized:
-        if submission.admission == "rejected":
-            return f"❌ Error: transaction rejected at CheckTx: {submission.message}"
-        if not submission.submitted:
-            return f"❌ Error: transaction was not submitted: {submission.message}"
-    return normalize_for_transport(submission)
+async def _submission_result(request: Awaitable[TransactionSubmission]) -> dict[str, Any]:
+    try:
+        submission = await request
+    except (TransportError, RpcError, TxTimeoutError) as exc:
+        tx_hash = exc.details.get("tx_hash")
+        if not isinstance(tx_hash, str) or re.fullmatch(r"[a-fA-F0-9]{64}", tx_hash) is None:
+            raise
+        return {
+            "status": "pending",
+            "admission": "unknown",
+            "tx_hash": tx_hash,
+            "nonce": exc.details.get("nonce"),
+        }
+
+    outcome = normalize_for_transport(submission)
+    receipt = submission.receipt
+    if (
+        receipt is not None
+        and submission.tx_hash
+        and receipt.tx_hash
+        and receipt.tx_hash.upper() == submission.tx_hash.upper()
+    ):
+        return {**outcome, "status": "committed", "finalized": True}
+    if submission.admission == "rejected" or not submission.submitted:
+        return {**outcome, "status": "rejected", "finalized": False, "receipt": None}
+    if not submission.tx_hash:
+        raise ValueError("Submission returned no transaction hash")
+    return {**outcome, "status": "pending", "finalized": False, "receipt": None}
 
 
 async def _submit_transaction(
     wallet: Any, contract: str, function: str, kwargs: dict[str, Any]
 ) -> dict[str, Any] | str:
     logger.debug("Sending transaction %s.%s", contract, function)
-    async with XianAsync(NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
-        return _submission_result(await xian.send_tx(contract, function, kwargs))
+    async with XianAsync(
+        NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=SUBMISSION_CONFIG
+    ) as xian:
+        return await _submission_result(xian.send_tx(contract, function, kwargs, wait_for_tx=False))
 
 
 async def send_transaction(
@@ -1164,9 +1190,11 @@ async def send_tokens(
     try:
         wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         async with XianAsync(
-            NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=CLIENT_CONFIG
+            NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=SUBMISSION_CONFIG
         ) as xian:
-            return _submission_result(await xian.send(amount, to_address, token_contract))
+            return await _submission_result(
+                xian.send(amount, to_address, token_contract, wait_for_tx=False)
+            )
     except Exception as ex:
         logger.error("Error sending tokens", extra=exception_context(ex))
         return f"❌ Error sending tokens: {str(ex)}"
@@ -1851,9 +1879,9 @@ ToolHandler = Callable[..., Awaitable[Any]]
 
 # The submitting tools return at CheckTx; the description is all a client sees.
 SUBMISSION_NOTE = (
-    " Returns once the node accepts the transaction (CheckTx), before execution: "
-    "confirm the outcome with get_transaction(tx_hash). A transaction that fails "
-    "in execution still pays its fee."
+    " Returns status rejected, pending, or committed. For pending, check "
+    "get_transaction(tx_hash) before submitting another transaction. "
+    "A committed transaction that failed execution still pays its fee."
 )
 
 TOOL_SPECS: List[dict[str, Any]] = [

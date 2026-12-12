@@ -75,7 +75,7 @@ async def test_dex_helper_quotes_and_submits_with_configured_signer(custody, mon
         return {"bound_name": "max_input" if side == "buy" else "min_out", "bound": 2}
 
     class Client:
-        async def send_tx(self, contract, function, kwargs):
+        async def send_tx(self, contract, function, kwargs, **_options):
             assert (contract, function) == ("con_dex_helper", side)
             from xian_py.models import TransactionSubmission
 

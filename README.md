@@ -230,9 +230,10 @@ retried. Wide cursors are returned as decimal strings.
 
 Use `tools/list` (see `test_requests.jsonl`) to discover the full schema.
 
-Signing tools report observed `admission` as `accepted`, `rejected`, or
-`unknown`. Use a submitted transaction's hash to look up its receipt when
-execution has not finalized. A submitted DEX plan advances to each following
+The single-transaction tools return `rejected`, `pending`, or `committed`.
+A pending outcome includes the exact signed transaction hash. Look up that
+hash before signing another transaction. A committed receipt reports whether
+execution succeeded. A submitted DEX plan advances to each following
 call only after the preceding call has a successful finalized receipt. If a
 call fails or remains unresolved, the plan stops and returns the transactions
 observed so far. A timeout or transport failure can also return
