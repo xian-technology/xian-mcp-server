@@ -16,7 +16,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -30,7 +29,6 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
-from xian_py.exception import RpcError, TransportError, TxTimeoutError
 from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
@@ -41,7 +39,14 @@ from dex_tools import DEX_TOOL_SPECS
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import AMOUNT_SCHEMA, exact_amount, include_raw_payloads, normalize_for_transport
 from transaction_signer import signer_available, transaction_wallet
-from xian_connection import CHAIN_ID, CLIENT_CONFIG, NODE_URL, fetch_graphql
+from xian_connection import (
+    CHAIN_ID,
+    CLIENT_CONFIG,
+    NODE_URL,
+    SUBMISSION_ERRORS,
+    fetch_graphql,
+    pending_tx_hash,
+)
 
 logger = logging.getLogger("xian-server")
 SUBMISSION_CONFIG = replace(CLIENT_CONFIG, retry=replace(CLIENT_CONFIG.retry, max_attempts=1))
@@ -1106,9 +1111,9 @@ async def get_state_for_block(
 async def _submission_result(request: Awaitable[TransactionSubmission]) -> dict[str, Any]:
     try:
         submission = await request
-    except (TransportError, RpcError, TxTimeoutError) as exc:
-        tx_hash = exc.details.get("tx_hash")
-        if not isinstance(tx_hash, str) or re.fullmatch(r"[a-fA-F0-9]{64}", tx_hash) is None:
+    except SUBMISSION_ERRORS as exc:
+        tx_hash = pending_tx_hash(exc)
+        if tx_hash is None:
             raise
         return {
             "status": "pending",

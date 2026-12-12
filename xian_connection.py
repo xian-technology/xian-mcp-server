@@ -2,9 +2,11 @@
 
 import logging
 import os
+import re
 
 import aiohttp
 from xian_py import XianClientConfig
+from xian_py.exception import RpcError, TransportError, TxTimeoutError, XianException
 
 from logging_setup import exception_context
 
@@ -14,6 +16,17 @@ GRAPHQL_URL = os.environ.get("XIAN_GRAPHQL", "http://127.0.0.1:5000/graphql")
 CLIENT_CONFIG = XianClientConfig(vm_profile="xian_vm_v2")
 
 logger = logging.getLogger(__name__)
+
+
+SUBMISSION_ERRORS = (TransportError, RpcError, TxTimeoutError)
+
+
+def pending_tx_hash(exc: XianException) -> str | None:
+    """Only expose a usable recovery hash from a failed submission."""
+    value = exc.details.get("tx_hash")
+    if isinstance(value, str) and re.fullmatch(r"[a-fA-F0-9]{64}", value):
+        return value
+    return None
 
 
 async def fetch_graphql(

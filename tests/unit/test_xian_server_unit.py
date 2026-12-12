@@ -2,6 +2,7 @@
 
 
 import json
+from base64 import b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -24,6 +25,7 @@ from tests.shared import (
     TEST_RECEIVER_PUBLIC_KEY,
     TEST_SENDER_PRIVATE_KEY,
     TEST_SENDER_PUBLIC_KEY,
+    TEST_TX_HASH,
 )
 from xian_server import (
     buy_on_dex,
@@ -1628,6 +1630,30 @@ class _RejectingXianAsync:
 
 
 class TestToolErrorFlags:
+    @pytest.mark.parametrize(
+        ("receipt_hash", "height", "valid"),
+        [(TEST_TX_HASH.lower(), "12", True), ("B" * 64, "12", False), (TEST_TX_HASH, "0", False)],
+    )
+    async def test_get_transaction_requires_matching_committed_receipt(
+        self, monkeypatch, receipt_hash, height, valid
+    ):
+        receipt = {
+            "hash": receipt_hash,
+            "height": height,
+            "tx": b64encode(b"{}".hex().encode()).decode(),
+            "tx_result": {"code": 0, "data": None},
+        }
+        monkeypatch.setattr(
+            "xian_py.transaction.request_json_async", AsyncMock(return_value={"result": receipt})
+        )
+
+        result = await xian_server.get_transaction(TEST_TX_HASH)
+        if valid:
+            assert result["tx_hash"].upper() == TEST_TX_HASH
+            assert result["success"] is True
+        else:
+            assert isinstance(result, str) and result.startswith("❌ Error retrieving transaction")
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("receipt_hash", "status"), [("TX", "committed"), ("OTHER", "pending")]

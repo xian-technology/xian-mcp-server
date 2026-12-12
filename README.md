@@ -236,7 +236,7 @@ hash before signing another transaction. A committed receipt reports whether
 execution succeeded. A submitted DEX plan advances to each following
 call only after the preceding call has a successful finalized receipt. If a
 call fails or remains unresolved, the plan stops and returns the transactions
-observed so far. A timeout or transport failure can also return
+observed so far. A timeout, transport failure, or RPC error can also return
 `pending_tx_hash` for the unresolved call. Check its receipt before starting
 another plan.
 
@@ -305,7 +305,7 @@ For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLI
 ## Validation
 
 The standard setup uses locked dependencies and works without sibling
-checkouts. The lock pins the SDK 0.6 and account primitives to immutable Git revisions until their wheels are released. Mnemonic tools use the SDK’s
+checkouts. The lock pins the SDK and account primitives to immutable Git revisions. Mnemonic tools use the SDK’s
 `Wallet.from_mnemonic` API for canonical indexed Xian accounts.
 
 ```bash

@@ -15,7 +15,6 @@ from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, localcontext
 from typing import Any
 
 from xian_py import Wallet, XianAsync
-from xian_py.exception import TransportError, TxTimeoutError
 from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
@@ -28,7 +27,14 @@ from serialization import (
     normalize_for_transport,
 )
 from transaction_signer import signer_available, transaction_wallet
-from xian_connection import CHAIN_ID, CLIENT_CONFIG, NODE_URL, fetch_graphql
+from xian_connection import (
+    CHAIN_ID,
+    CLIENT_CONFIG,
+    NODE_URL,
+    SUBMISSION_ERRORS,
+    fetch_graphql,
+    pending_tx_hash,
+)
 
 PAIRS_CONTRACT = "con_pairs"
 ROUTER_CONTRACT = "con_dex"
@@ -1053,10 +1059,8 @@ def _plan_submission_error(exc: Exception, transactions: list[Any]) -> dict[str,
     result = _error(f"Unable to submit DEX plan: {exc}")
     if transactions:
         result["transactions"] = transactions
-    if isinstance(exc, (TransportError, TxTimeoutError)):
-        pending_hash = exc.details.get("tx_hash")
-        if isinstance(pending_hash, str) and pending_hash:
-            result["pending_tx_hash"] = pending_hash
+    if isinstance(exc, SUBMISSION_ERRORS) and (tx_hash := pending_tx_hash(exc)):
+        result["pending_tx_hash"] = tx_hash
     return result
 
 

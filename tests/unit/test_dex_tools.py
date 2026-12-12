@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from xian_py import Wallet
-from xian_py.exception import TxTimeoutError
+from xian_py.exception import RpcError, TransportError, TxTimeoutError
 from xian_py.models import TransactionSubmission
 from xian_runtime_types.decimal import ContractingDecimal
 
@@ -18,7 +18,7 @@ import dex_tools
 from dex_plan_registry import PlanRegistry, PlanRegistryError
 from http_server import HTTP_TOKEN_ENV, create_app
 from serialization import normalize_for_transport
-from tests.shared import TEST_ADDRESS, TEST_PRIVATE_KEY
+from tests.shared import TEST_ADDRESS, TEST_PRIVATE_KEY, TEST_TX_HASH
 from tool_policy import UNSAFE_WALLET_TOOLS_ENV
 
 PAIRS = [
@@ -429,8 +429,18 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_s
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("finality_timeout", [False, True])
-async def test_unfinalized_approval_stops_plan_before_swap(monkeypatch, finality_timeout):
+@pytest.mark.parametrize(
+    ("failure", "tx_hash"),
+    [
+        (None, TEST_TX_HASH),
+        (TxTimeoutError, TEST_TX_HASH),
+        (TransportError, TEST_TX_HASH),
+        (RpcError, TEST_TX_HASH),
+        (TransportError, "not-a-hash"),
+        (RpcError, None),
+    ],
+)
+async def test_unfinalized_approval_stops_plan_before_swap(monkeypatch, failure, tx_hash):
     sent = []
 
     class FakeXian:
@@ -445,21 +455,21 @@ async def test_unfinalized_approval_stops_plan_before_swap(monkeypatch, finality
 
         async def send_tx(self, contract, function, kwargs, *, mode, wait_for_tx):
             sent.append(function)
-            if finality_timeout:
-                raise TxTimeoutError(
-                    "Timed out waiting for the approval", details={"tx_hash": "approval-pending"}
-                )
-            return _submission("approval-pending", admission="unknown", finalized=False)
+            if failure:
+                raise failure("Approval outcome unknown", details={"tx_hash": tx_hash})
+            return _submission(TEST_TX_HASH, admission="unknown", finalized=False)
 
     monkeypatch.setattr(dex_tools, "XianAsync", FakeXian)
     issued = dex_tools.PLAN_REGISTRY.issue(_server_swap_plan(with_approval=True))
     result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"], simulate=False)
 
     assert result["ok"] is False
-    if finality_timeout:
-        assert result["pending_tx_hash"] == "approval-pending"
+    if failure is None:
+        assert result["transactions"][0]["tx_hash"] == TEST_TX_HASH
+    elif tx_hash == TEST_TX_HASH:
+        assert result["pending_tx_hash"] == TEST_TX_HASH
     else:
-        assert result["transactions"][0]["tx_hash"] == "approval-pending"
+        assert "pending_tx_hash" not in result
     assert sent == ["approve"]
 
 
