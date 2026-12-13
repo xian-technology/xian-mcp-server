@@ -188,6 +188,36 @@ The HTTP wrapper (`http_server.py`) is designed to be reusable with any MCP
 server that uses the `TOOL_SPECS` pattern; see the source for the
 `create_app(tool_specs=...)` helper.
 
+## Read-only DEX research example
+
+From a source checkout, choose a direct pair from `dex_list_pairs`. Use the
+same local network for `XIAN_NODE_URL` and `XIAN_GRAPHQL`. Replace the example
+output token and pair ID with values from that network.
+
+```bash
+uv run --frozen python -m scripts.dex_research currency con_example_token 100 1
+```
+
+The script calls the two read handlers directly. It exports a single-pool
+exact-input quote at the default fee tier and the age of the last indexed
+trade. Price impact includes the fee. The quote and history are separate
+reads and the index may lag. A null age means no indexed trade was available.
+A missing quote, a conflicting pool identity or a future trade time stops
+the export. No wallet, signing tool or model is required.
+
+To try [TradingAgents](https://github.com/TauricResearch/TradingAgents) with a
+configured local model, pass the same public JSON to its optional CLI. Keep
+private account information out of the prompt. The CLI retains sessions.
+
+```bash
+snapshot=$(uv run --frozen python -m scripts.dex_research currency con_example_token 100 1) &&
+  TRADINGAGENTS_SYNC=off tradingagents -p "Use only this Xian snapshot.
+  Report the amount in output tokens and price impact in basis points.
+  Flag impact of at least 500 bps and last trade ages over 300 seconds.
+  Treat null age as unknown.
+  Explain the limits of the data. Do not propose a trade. $snapshot"
+```
+
 ## Principles
 
 - **Local-only by default.** The server is built around private-key
