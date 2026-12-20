@@ -36,6 +36,7 @@ from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 
 import dex_tools
 from dex_tools import DEX_TOOL_SPECS
+from hub_tools import HUB_TOOL_SPECS
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import (
     AMOUNT_SCHEMA,
@@ -2577,7 +2578,9 @@ TOOL_SPECS: List[dict[str, Any]] = [
         "unsafe": True,
         "handler": decrypt_message,
     },
-] + DEX_TOOL_SPECS
+    *DEX_TOOL_SPECS,
+    *HUB_TOOL_SPECS,
+]
 
 TOOL_REGISTRY: Dict[str, ToolHandler] = {spec["name"]: spec["handler"] for spec in TOOL_SPECS}
 TOOL_SPEC_BY_NAME: Dict[str, dict[str, Any]] = {spec["name"]: spec for spec in TOOL_SPECS}

@@ -20,6 +20,7 @@ dependencies = [
   "uvicorn>=0.46.0,<0.47",
   "xian-tech-runtime-types>=0.1.7,<0.2",
   "xian-tech-py[eth,hd,hybrid]==0.7.1",
+  "pydantic>=2.12,<3",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +38,7 @@ xian-mcp-http = "http_server:run_http_server"
 py-modules = [
   "dex_plan_registry",
   "dex_tools",
+  "hub_tools",
   "http_server",
   "logging_setup",
   "serialization",

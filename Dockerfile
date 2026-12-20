@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y \
 # Copy project metadata and source
 COPY pyproject.toml .
 COPY README.md .
-COPY dex_tools.py .
+COPY dex_tools.py hub_tools.py ./
 COPY dex_plan_registry.py .
 COPY xian_server.py xian_connection.py logging_setup.py ./
 COPY http_server.py .

@@ -193,6 +193,31 @@ The HTTP wrapper (`http_server.py`) is designed to be reusable with any MCP
 server that uses the `TOOL_SPECS` pattern; see the source for the
 `create_app(tool_specs=...)` helper.
 
+## Find a reusable contract
+
+Start [Xian Hub](https://github.com/xian-technology/xian-hub-web) with a
+populated catalog. Set `XIAN_HUB_URL` in the MCP server environment to the Hub
+backend origin, for example `http://127.0.0.1:8001` for the single-port
+example. Containers need an origin reachable from inside the container.
+Both transports support these read-only tools without a node or wallet.
+
+1. Call `hub_search_packages` with `{"query":"con_pairs","kind":"product"}`.
+   Use `limit` and `offset` to page through results.
+2. Call `hub_get_release` with `{"slug":"xian-dex"}`. Inspect `versions`, status,
+   deployment order and platform dependencies. Pass `version` to select an
+   exact release and use the same slug and package version in the next calls.
+3. For one file, pass `name` and its `sha256` as `expected_sha256` to
+   `hub_get_source`. The response contains `source_code`.
+4. For a full ZIP, pass `manifest_sha256` as `expected_manifest_sha256` to
+   `hub_download_package` when `archive_available` is true. Decode
+   `archive_base64` in the client. The server verifies the manifest, exact
+   file set and each source digest without writing or executing any file.
+
+The client rejects redirects and limits each response and expanded ZIP to
+8 MiB. Prefer the Hub's binary archive endpoint for large downloads. Use a
+trusted pin for reproducibility, review the code and verify any on-chain
+deployment separately. The Hub is only contacted when a Hub tool is called.
+
 ## Read-only DEX research example
 
 From a source checkout, choose a direct pair from `dex_list_pairs`. Use the
@@ -245,6 +270,7 @@ snapshot=$(uv run --frozen python -m scripts.dex_research currency con_example_t
 
 | Group              | Tools (representative)                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Xian Hub           | `hub_search_packages`, `hub_get_release`, `hub_get_source`, `hub_download_package` |
 | Wallets            | `create_wallet`, `create_wallet_from_private_key`, `create_hd_wallet`, `create_hd_wallet_from_mnemonic`                 |
 | Balances / txs     | `get_balance`, `get_token_balances`, `send_tokens`, `send_transaction`, `get_transaction`, `simulate_transaction`        |
 | Contracts / state  | `get_contract_source`, `get_state`                                                                                              |
@@ -296,6 +322,7 @@ behind the unsafe-wallet opt-in, and their results contain secret key material.
 
 | Variable           | Purpose                                                | Default                                |
 | ------------------ | ------------------------------------------------------ | -------------------------------------- |
+| `XIAN_HUB_URL`     | Hub backend origin, without a path                     | `http://127.0.0.1:8000`             |
 | `XIAN_NODE_URL`    | Node RPC URL                                           | `http://127.0.0.1:26657`             |
 | `XIAN_CHAIN_ID`    | Chain ID                                               | `xian-local-1`                      |
 | `XIAN_GRAPHQL`     | GraphQL endpoint                                       | `http://127.0.0.1:5000/graphql`     |

@@ -15,6 +15,10 @@ registry:
     upstream: ""
     icon: ""
     tools:
+      - name: hub_search_packages
+      - name: hub_get_release
+      - name: hub_get_source
+      - name: hub_download_package
       - name: create_wallet
       - name: create_wallet_from_private_key
       - name: create_hd_wallet
@@ -37,6 +41,9 @@ registry:
       - name: encrypt_message
       - name: decrypt_message
     secrets:
+      - name: XIAN_HUB_URL
+        env: XIAN_HUB_URL
+        example: "http://127.0.0.1:8000"
       - name: XIAN_GRAPHQL
         env: XIAN_GRAPHQL
         example: "http://127.0.0.1:5000/graphql"
