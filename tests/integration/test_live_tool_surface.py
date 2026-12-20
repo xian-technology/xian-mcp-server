@@ -345,7 +345,7 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
                 signer=address,
             )
         )
-        # Give the CometBFT subscription time to acknowledge before broadcasting
+        # Give the WebSocket subscription time to acknowledge before broadcasting
         # the swap that this bounded live wait is intended to observe.
         await asyncio.sleep(0.25)
         buy_result = _assert_success(

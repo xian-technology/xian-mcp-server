@@ -209,7 +209,7 @@ Prefer the first-class `dex_*` workflow for agents:
    and confirming a fresh plan. Plans are process-local, short-lived, bounded,
    and invalid after a server restart.
 5. For low-latency monitoring, start `dex_wait_live_event` before the expected
-   transaction. It reads finalized CometBFT WebSocket events without BDS, but
+   transaction. It reads finalized node WebSocket events without BDS, but
    it is non-durable and has no replay cursor.
 6. Verify the confirmed transaction and use `dex_list_events(after_id=...)`
    for durable recovery before triggering downstream side effects.

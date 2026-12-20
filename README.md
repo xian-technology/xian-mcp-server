@@ -231,8 +231,7 @@ snapshot=$(uv run --frozen python -m scripts.dex_research currency con_example_t
   expected for any value-moving operation; see [CLAUDE.md](CLAUDE.md).
 - **`xian-tech-py` is the only SDK.** All blockchain interactions go
   through `xian-tech-py`'s sync / async clients. Live DEX waits use its
-  WebSocket watcher, while indexed reads wrap its BDS surface. Malachite
-  serves the Comet-compatible subscription protocol used by the watcher.
+  WebSocket watcher on the Malachite node, while indexed reads use BDS.
 - **Read-mostly indexed surface.** BDS-backed reads (blocks, txs, events,
   state history) are read-only and most useful when pointed
   at a node with BDS-backed indexed APIs enabled.

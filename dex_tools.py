@@ -1209,7 +1209,7 @@ async def dex_wait_live_event(
             timed_out = True
 
         return {
-            "delivery": "cometbft_websocket",
+            "delivery": "node_websocket",
             "durable": False,
             "bds_required": False,
             "timed_out": timed_out,

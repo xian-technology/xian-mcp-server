@@ -776,7 +776,7 @@ async def test_dex_wait_live_event_uses_websocket_without_bds_and_filters(monkey
         signer=TEST_ADDRESS,
     )
 
-    assert result["delivery"] == "cometbft_websocket"
+    assert result["delivery"] == "node_websocket"
     assert result["bds_required"] is False
     assert result["durable"] is False
     assert result["timed_out"] is False
