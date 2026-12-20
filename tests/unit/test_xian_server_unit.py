@@ -9,7 +9,8 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
-from xian_py.models import TransactionReceipt, TransactionSubmission
+from xian_py.exception import AbciError
+from xian_py.models import BdsStatus, TransactionReceipt, TransactionSubmission
 from xian_py.transaction import prepare_transaction
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 
@@ -824,35 +825,115 @@ class TestCompatibilityRegressions:
         assert result["last_block_height"] == 100
 
     @pytest.mark.asyncio
-    async def test_block_reads_fall_back_to_rpc_when_bds_returns_none(
-        self,
-        monkeypatch,
-    ):
-        async def fake_indexed_read(method_name, *args, **kwargs):
-            assert method_name in {"get_block", "get_block_by_hash"}
-            return None
-
-        async def fake_get_rpc_block(height):
-            assert height == 100
-            return {"height": height, "block_hash": "abc"}
-
-        async def fake_get_rpc_block_by_hash(block_hash):
-            assert block_hash == "abc"
-            return {"height": 100, "block_hash": block_hash}
-
-        monkeypatch.setattr(xian_server, "_call_indexed_read", fake_indexed_read)
-        monkeypatch.setattr(xian_server, "_get_rpc_block", fake_get_rpc_block)
-        monkeypatch.setattr(
-            xian_server,
-            "_get_rpc_block_by_hash",
-            fake_get_rpc_block_by_hash,
-        )
-
+    async def test_only_height_reads_fall_back_when_bds_returns_none(self, monkeypatch):
+        query = AsyncMock(return_value={"result": {"response": {"value": "AA=="}}})
+        monkeypatch.setattr(xian_server, "abci_query_async", query)
+        live = AsyncMock(return_value={"height": 100, "block_hash": "abc"})
+        monkeypatch.setattr(xian_server, "_get_rpc_block", live)
         assert await get_block(100) == {"height": 100, "block_hash": "abc"}
-        assert await get_block_by_hash("abc") == {
-            "height": 100,
-            "block_hash": "abc",
+        assert await get_block_by_hash("abc") is None
+        assert query.await_args.args[1] == "/block_by_hash/ABC"
+        live.assert_awaited_once_with(100)
+        query.side_effect = AbciError("Unknown query path: block_by_hash")
+        assert "requires BDS" in await get_block_by_hash("abc")
+
+    @pytest.mark.asyncio
+    async def test_inconsistent_indexed_identity_is_rejected(self, monkeypatch):
+        encoded = b64encode(b'{"height":12,"block_hash":"ABC"}').decode()
+        query = AsyncMock(return_value={"result": {"response": {"value": encoded}}})
+        monkeypatch.setattr(xian_server, "abci_query_async", query)
+        assert "different block hash" in await get_block_by_hash("DEF")
+        assert "different block height" in await get_block(13)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("height, digest", [("2", bytes(32)), ("1", bytes(31))])
+    async def test_invalid_commit_results_are_rejected(self, monkeypatch, height, digest):
+        item = {
+            "block_id": {"hash": "abc"},
+            "block": {"header": {"height": "1", "time": "now"}, "data": {"txs": []}},
+            "block_results": {"height": height, "app_hash": b64encode(digest).decode()},
         }
+        fetch = AsyncMock(return_value={"result": {"blocks": [item]}})
+        monkeypatch.setattr(xian_server, "_fetch_rpc_json", fetch)
+        with pytest.raises(ValueError):
+            await xian_server._get_rpc_block(1)
+
+    @pytest.mark.asyncio
+    async def test_no_bds_distinguishes_index_availability_from_node_sync(self, monkeypatch):
+        monkeypatch.setattr(
+            xian_server, "_call_indexed_read", AsyncMock(side_effect=AbciError("disabled"))
+        )
+        sync = {"latest_block_height": "10", "catching_up": True}
+        monkeypatch.setattr(
+            xian_server, "_fetch_rpc_json", AsyncMock(return_value={"result": {"sync_info": sync}})
+        )
+        status = await get_bds_status()
+        assert status["available"] is False
+        assert status["node_catching_up"] is True
+        assert status["current_block_height"] == 10
+        assert (
+            status["catching_up"] is status["spool_pending_count"] is status["index_ready"] is None
+        )
+        assert "queue_depth" not in status
+
+    @pytest.mark.asyncio
+    async def test_bds_reports_follower_health_with_published_sdk(self, monkeypatch):
+        raw = {"db_status": "ok", "index_ready": False, "spool_total_bytes": 139}
+        monkeypatch.setattr(
+            xian_server.XianAsync,
+            "get_bds_status",
+            AsyncMock(return_value=BdsStatus.from_dict(raw)),
+        )
+        status = await get_bds_status()
+        assert status["available"] is True
+        assert status["index_ready"] is False
+        assert status["db_status"] == "ok"
+        assert status["spool_total_bytes"] == 139
+        assert "queue_depth" not in status
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("latest,earliest,offset", [(0, 0, 0), (10, 7, 4), (10, 7, 100)])
+    async def test_no_phantom_blocks_outside_retention(self, monkeypatch, latest, earliest, offset):
+        sync = {"latest_block_height": str(latest), "earliest_block_height": str(earliest)}
+        fetch = AsyncMock(return_value={"result": {"sync_info": sync}})
+        monkeypatch.setattr(xian_server, "_fetch_rpc_json", fetch)
+        assert await xian_server._list_rpc_blocks(5, offset) == []
+        fetch.assert_awaited_once_with("status")
+
+    @pytest.mark.asyncio
+    async def test_malachite_pages_use_finalized_hash_and_stop_at_retained_floor(self, monkeypatch):
+        def item(height):
+            return {
+                "block_id": {"hash": f"hash-{height}"},
+                "block": {
+                    "header": {"height": str(height), "time": "now", "app_hash": "old"},
+                    "data": {"txs": []},
+                },
+                "block_results": {
+                    "height": str(height),
+                    "app_hash": b64encode(bytes([height]) * 32).decode(),
+                },
+            }
+
+        sync = {"latest_block_height": "20", "earliest_block_height": "15"}
+        fetch = AsyncMock(
+            side_effect=[
+                {"result": {"sync_info": sync}},
+                {"result": {"blocks": [item(h) for h in range(15, 19)]}},
+                {"result": {"blocks": [item(19)]}},
+                {"result": {"blocks": [item(15)]}},
+                {"result": {"blocks": [item(17)]}},
+            ]
+        )
+        monkeypatch.setattr(xian_server, "_fetch_rpc_json", fetch)
+        rows = await xian_server._list_rpc_blocks(10, 1)
+        assert [row["height"] for row in rows] == [19, 18, 17, 16, 15]
+        assert rows[-1]["app_hash"] == "0F" * 32
+        assert fetch.await_args_list[1].args == ("committed_blocks",)
+        assert fetch.await_args_list[1].kwargs["params"] == {"after_height": "14", "limit": "4"}
+        assert await xian_server._get_rpc_block(15) == rows[-1]
+        with pytest.raises(ValueError, match="height"):
+            await xian_server._get_rpc_block(16)
 
     @pytest.mark.asyncio
     async def test_transaction_list_falls_back_to_graphql_when_bds_fails(
@@ -1298,14 +1379,6 @@ class TestIndexedReadTools:
                 assert offset == 1
                 return [{"height": 100}, {"height": 101}]
 
-            async def get_block(self, height):
-                assert height == 100
-                return {"height": height, "hash": "block-100"}
-
-            async def get_block_by_hash(self, block_hash):
-                assert block_hash == "block-100"
-                return {"height": 100, "hash": block_hash}
-
             async def get_indexed_tx(self, tx_hash):
                 assert tx_hash == "tx-1"
                 return {"tx_hash": tx_hash, "sender": "alice"}
@@ -1328,16 +1401,19 @@ class TestIndexedReadTools:
 
         monkeypatch.setattr(xian_server, "XianAsync", FakeXianAsync)
 
+        encoded = b64encode(b'{"height":100,"block_hash":"ABC"}').decode()
+        query = AsyncMock(return_value={"result": {"response": {"value": encoded}}})
+        monkeypatch.setattr(xian_server, "abci_query_async", query)
         blocks = await list_blocks(limit=2, offset=1)
         block = await get_block(100)
-        block_by_hash = await get_block_by_hash("block-100")
+        block_by_hash = await get_block_by_hash("0xabc")
         indexed_tx = await get_indexed_tx("tx-1")
         txs_for_block = await list_txs_for_block("100")
         txs_by_sender = await list_txs_by_sender("alice", limit=5, offset=2)
         txs_by_contract = await list_txs_by_contract("currency", limit=3)
 
         assert [item["height"] for item in blocks] == [100, 101]
-        assert block["hash"] == "block-100"
+        assert block["block_hash"] == "ABC"
         assert block_by_hash["height"] == 100
         assert indexed_tx["sender"] == "alice"
         assert indexed_tx["tx_hash"] == "tx-1"
@@ -1426,13 +1502,13 @@ class TestIndexedReadTools:
     @pytest.mark.parametrize("height", [12.5, float("inf")])
     async def test_block_height_requires_an_exact_integer(self, monkeypatch, height):
         lookup = AsyncMock(return_value={"height": 12})
-        monkeypatch.setattr("xian_server._call_indexed_read", lookup)
+        monkeypatch.setattr("xian_server._indexed_block", lookup)
 
         assert await get_block(height) == "❌ Error: Height must be an integer"
         lookup.assert_not_awaited()
 
         assert await get_block("12") == {"height": 12}
-        lookup.assert_awaited_once_with("get_block", 12)
+        lookup.assert_awaited_once_with("/block/12")
 
 
 class TestTransportSerialization:

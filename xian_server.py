@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+from base64 import b64decode
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -29,8 +30,9 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
-from xian_py.models import TransactionSubmission
-from xian_py.transaction import simulate_tx_async
+from xian_py.exception import AbciError
+from xian_py.models import IndexedBlock, TransactionSubmission
+from xian_py.transaction import abci_query_async, simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
 
@@ -129,6 +131,13 @@ async def _call_indexed_read(method_name: str, /, *args: Any, **kwargs: Any) -> 
         result = await method(*args, **kwargs)
         include_raw = include_raw_payloads()
         normalized = normalize_for_transport(result, include_raw=True)
+        if method_name == "get_bds_status":
+            # The published SDK still fills in a default queue depth.
+            raw = normalized.get("raw", normalized)
+            normalized.pop("queue_depth", None)
+            normalized["available"] = True
+            for key in ("index_ready", "db_status", "spool_total_bytes"):
+                normalized[key] = raw.get(key)
         return _repair_indexed_payload(normalized, include_raw=include_raw)
 
 
@@ -150,61 +159,66 @@ async def _fetch_rpc_json(path: str, params: dict[str, Any] | None = None) -> di
             return payload
 
 
-def _rpc_block_to_indexed(block_payload: dict[str, Any]) -> dict[str, Any] | None:
-    result = block_payload.get("result", {})
-    block = result.get("block")
-    if not isinstance(block, dict):
+async def _indexed_block(path: str) -> dict[str, Any] | None:
+    # Query the index explicitly. The published SDK's own live fallback
+    # interprets the previous state in the header as this block's state.
+    payload = await abci_query_async(NODE_URL, path)
+    value = payload["result"]["response"]["value"]
+    if value in (None, "AA=="):
         return None
+    block = IndexedBlock.from_dict(json.loads(b64decode(value, validate=True)))
+    return normalize_for_transport(block, include_raw=include_raw_payloads())
 
-    block_id = result.get("block_id", {})
-    header = block.get("header", {})
-    data = block.get("data", {})
-    txs = data.get("txs") if isinstance(data, dict) else None
 
-    raw_height = header.get("height")
-    try:
-        height = int(raw_height) if raw_height is not None else None
-    except TypeError, ValueError:
-        height = None
-
+def _rpc_block_to_indexed(item: dict[str, Any], height: int) -> dict[str, Any]:
+    block = item["block"]
+    header = block["header"]
+    results = item["block_results"]
+    if header["height"] != str(height) or results["height"] != str(height):
+        raise ValueError(f"Unexpected committed block or results at height {height}")
+    digest = b64decode(results["app_hash"], validate=True)
+    if len(digest) != 32:
+        raise ValueError(f"Invalid application hash at height {height}")
     return {
         "height": height,
-        "block_hash": block_id.get("hash"),
-        "tx_count": len(txs) if isinstance(txs, list) else 0,
-        "app_hash": header.get("app_hash"),
-        "block_time_iso": header.get("time"),
+        "block_hash": item["block_id"]["hash"],
+        "tx_count": len(block["data"]["txs"]),
+        "app_hash": digest.hex().upper(),
+        "block_time_iso": header["time"],
     }
 
 
-async def _get_rpc_block(height: int) -> dict[str, Any] | None:
-    return _rpc_block_to_indexed(await _fetch_rpc_json("block", params={"height": str(height)}))
-
-
-async def _get_rpc_block_by_hash(block_hash: str) -> dict[str, Any] | None:
-    normalized_hash = block_hash.strip()
-    if not normalized_hash.lower().startswith("0x"):
-        normalized_hash = f"0x{normalized_hash}"
-    return _rpc_block_to_indexed(
-        await _fetch_rpc_json("block_by_hash", params={"hash": normalized_hash})
+async def _committed_page(first: int, count: int) -> list[dict[str, Any]]:
+    payload = await _fetch_rpc_json(
+        "committed_blocks", params={"after_height": str(first - 1), "limit": str(count)}
     )
+    items = payload["result"]["blocks"]
+    if len(items) > count:
+        raise ValueError("Unexpected committed block page size")
+    return [_rpc_block_to_indexed(item, first + i) for i, item in enumerate(items)]
+
+
+async def _get_rpc_block(height: int) -> dict[str, Any] | None:
+    blocks = await _committed_page(height, 1)
+    return blocks[0] if blocks else None
 
 
 async def _list_rpc_blocks(limit: int, offset: int) -> list[dict[str, Any]]:
     status = await _fetch_rpc_json("status")
-    sync_info = status.get("result", {}).get("sync_info", {})
-    latest = int(sync_info["latest_block_height"])
-    earliest = int(sync_info.get("earliest_block_height") or 1)
-    start = max(latest - offset, earliest)
-    heights = list(range(start, max(start - limit, earliest - 1), -1))
-
-    semaphore = asyncio.Semaphore(10)
-
-    async def fetch_height(height: int) -> dict[str, Any] | None:
-        async with semaphore:
-            return await _get_rpc_block(height)
-
-    blocks = await asyncio.gather(*(fetch_height(height) for height in heights))
-    return [block for block in blocks if block is not None]
+    sync_info = status["result"]["sync_info"]
+    end = int(sync_info["latest_block_height"]) - offset
+    earliest = max(1, int(sync_info.get("earliest_block_height") or 1))
+    first = max(earliest, end - limit + 1)
+    rows = []
+    # Malachite publishes up to four consecutive blocks per page, oldest first.
+    for height in range(first, end + 1, 4):
+        count = min(4, end - height + 1)
+        page = await _committed_page(height, count)
+        if len(page) != count:
+            raise ValueError(f"Incomplete committed block page at height {height}")
+        rows.extend(page)
+    rows.reverse()
+    return rows
 
 
 def _graphql_transaction_node_to_dict(node: dict[str, Any]) -> dict[str, Any]:
@@ -710,14 +724,17 @@ async def get_bds_status() -> dict[str, Any] | str:
             latest_height = None
         return {
             "available": False,
-            "worker_running": False,
-            "catchup_running": False,
-            "catching_up": bool(sync_info.get("catching_up")),
-            "queue_depth": 0,
+            "worker_running": None,
+            "catchup_running": None,
+            "catching_up": None,
+            "node_catching_up": sync_info.get("catching_up"),
+            "index_ready": None,
+            "db_status": None,
+            "spool_total_bytes": None,
             "current_block_height": latest_height,
             "height_lag": None,
             "indexed_height": None,
-            "spool_pending_count": 0,
+            "spool_pending_count": None,
             "alerts": [
                 {
                     "level": "warning",
@@ -757,7 +774,7 @@ async def list_blocks(
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]] | str:
-    """List indexed blocks with pagination."""
+    """List indexed or retained blocks, newest first."""
     try:
         limit = positive_int(limit, field="Limit")
         offset = non_negative_int(offset, field="Offset")
@@ -783,15 +800,17 @@ async def list_blocks(
 
 
 async def get_block(height: int) -> dict[str, Any] | None | str:
-    """Get an indexed block by height."""
+    """Get an indexed or retained block by height."""
     try:
         height = positive_int(height, field="Height")
     except ValueError as ex:
         return f"❌ Error: {str(ex)}"
 
     try:
-        result = await _call_indexed_read("get_block", height)
+        result = await _indexed_block(f"/block/{height}")
         if result is not None:
+            if result["height"] != height:
+                return "❌ Error getting block: Node returned a different block height"
             return result
     except Exception as ex:
         logger.debug(
@@ -806,22 +825,19 @@ async def get_block(height: int) -> dict[str, Any] | None | str:
 
 
 async def get_block_by_hash(block_hash: str = "") -> dict[str, Any] | None | str:
-    """Get an indexed block by block hash."""
+    """Get a block by hash (requires BDS)."""
     if not block_hash.strip():
         return "❌ Error: Block hash is required"
 
+    normalized = block_hash.strip().upper().removeprefix("0X")
     try:
-        result = await _call_indexed_read("get_block_by_hash", block_hash.strip())
-        if result is not None:
-            return result
+        block = await _indexed_block(f"/block_by_hash/{normalized}")
+        if block is not None and block["block_hash"].upper().removeprefix("0X") != normalized:
+            raise ValueError("Node returned a different block hash than requested")
+        return block
     except Exception as ex:
-        logger.debug(
-            "BDS block hash lookup unavailable, falling back to RPC", extra=exception_context(ex)
-        )
-
-    try:
-        return await _get_rpc_block_by_hash(block_hash.strip())
-    except Exception as ex:
+        if isinstance(ex, AbciError) and "Unknown query path" in str(ex):
+            return "❌ Block lookup by hash requires BDS on this node. Use get_block(height)."
         logger.error("Error getting block by hash", extra=exception_context(ex))
         return f"❌ Error getting block by hash: {str(ex)}"
 
@@ -2000,7 +2016,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
     },
     {
         "name": "list_blocks",
-        "description": "List indexed blocks with pagination",
+        "description": "List indexed or retained blocks, newest first",
         "schema": {
             "type": "object",
             "properties": {
@@ -2021,7 +2037,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
     },
     {
         "name": "get_block",
-        "description": "Get an indexed block by height",
+        "description": "Get an indexed or retained block by height",
         "schema": {
             "type": "object",
             "properties": {
@@ -2036,7 +2052,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
     },
     {
         "name": "get_block_by_hash",
-        "description": "Get an indexed block by block hash",
+        "description": "Get a block by hash (requires BDS)",
         "schema": {
             "type": "object",
             "properties": {
