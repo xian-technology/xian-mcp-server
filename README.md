@@ -64,6 +64,11 @@ docker buildx build --target local --load -t xian-mcp-server \
   .
 ```
 
+For `dex_wait_live_event` on a native Malachite localnet, use the sibling
+SDK build above or the [local Python override](#validation). The PyPI
+release of `xian-tech-py` 0.7.1 lacks the `xian.event='Tx'` subscription
+used by the node. Indexed reads with `dex_list_events` use BDS.
+
 Smoke-test the MCP handshake:
 
 ```bash
