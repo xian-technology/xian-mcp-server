@@ -408,6 +408,52 @@ class TestTokenGraphQL:
         assert result["tokenStates"]["nodes"][0]["updatedAt"].startswith("2026-")
 
     @pytest.mark.asyncio
+    async def test_token_data_reads_the_factory_operator_variable(self, monkeypatch):
+        # Factory tokens keep the operator in a variable (operator_of()) and refuse
+        # metadata["operator"]; older XSC tokens keep it in metadata.
+        state = {
+            ("con_fac", "operator", None): "operator-key",
+            ("con_fac", "metadata", "token_symbol"): "FAC",
+        }
+
+        class FakeXianAsync:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def get_state(self, contract, variable, key=None):
+                return state.get((contract, variable, key))
+
+        monkeypatch.setattr(xian_server, "XianAsync", FakeXianAsync)
+        result = await xian_server._bds_get_token_data("con_fac")
+        values = {node["key"]: node["value"] for node in result["tokenStates"]["nodes"]}
+        assert values == {
+            "con_fac.operator": "operator-key",
+            "con_fac.metadata:token_symbol": "FAC",
+        }
+
+        captured = {}
+
+        async def fake_bds_get_token_data(_contract):
+            raise RuntimeError("BDS unavailable")
+
+        async def fake_fetch_graphql(query, variables=None, **_kwargs):
+            captured.update(variables)
+            assert "{ key: { equalTo: $operatorVar } }" in query and "first: 6" in query
+            return {"tokenStates": {"nodes": []}}
+
+        monkeypatch.setattr(xian_server, "_bds_get_token_data", fake_bds_get_token_data)
+        monkeypatch.setattr(xian_server, "fetch_graphql", fake_fetch_graphql)
+        await get_token_data_by_contract("con_fac")
+        assert captured["operatorVar"] == "con_fac.operator"
+        assert captured["operator"] == "con_fac.metadata:operator"
+
+    @pytest.mark.asyncio
     async def test_bds_get_tokens_pages_contracts(self, monkeypatch):
         class FakeXianAsync:
             def __init__(self, *_args, **_kwargs):

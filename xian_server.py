@@ -1462,15 +1462,17 @@ async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any]
 
     query = """
     query GetTokenDetails(
+      $operatorVar: String!,
       $operator: String!,
       $logoUrl: String!,
       $name: String!,
       $symbol: String!,
       $website: String!) {
       tokenStates: allStates(
-        first: 5
+        first: 6
         filter: {
           or: [
+            { key: { equalTo: $operatorVar } },
             { key: { equalTo: $operator } },
             { key: { equalTo: $logoUrl } },
             { key: { equalTo: $name } },
@@ -1500,6 +1502,9 @@ async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any]
         data = await fetch_graphql(
             query=query,
             variables={
+                # Factory tokens keep the operator in a variable (operator_of()) and
+                # refuse metadata["operator"]; older XSC tokens use the metadata key.
+                "operatorVar": f"{contract}.operator",
                 "operator": f"{contract}.metadata:operator",
                 "logoUrl": f"{contract}.metadata:token_logo_url",
                 "name": f"{contract}.metadata:token_name",
@@ -1790,6 +1795,7 @@ async def _bds_get_tokens(*, page_size: int = 1000) -> list[dict[str, str]]:
 
 async def _bds_get_token_data(contract: str) -> dict[str, Any]:
     state_keys = [
+        f"{contract}.operator",
         f"{contract}.metadata:operator",
         f"{contract}.metadata:token_logo_url",
         f"{contract}.metadata:token_name",
