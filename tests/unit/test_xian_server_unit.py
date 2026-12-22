@@ -409,7 +409,7 @@ class TestTokenGraphQL:
 
     @pytest.mark.asyncio
     async def test_token_data_reads_the_factory_operator_variable(self, monkeypatch):
-        # Factory tokens keep the operator in a variable (operator_of()) and refuse
+        # Factory tokens keep the operator in a variable and refuse
         # metadata["operator"]; older XSC tokens keep it in metadata.
         state = {
             ("con_fac", "operator", None): "operator-key",

@@ -1502,7 +1502,7 @@ async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any]
         data = await fetch_graphql(
             query=query,
             variables={
-                # Factory tokens keep the operator in a variable (operator_of()) and
+                # Factory tokens keep the operator in a variable and
                 # refuse metadata["operator"]; older XSC tokens use the metadata key.
                 "operatorVar": f"{contract}.operator",
                 "operator": f"{contract}.metadata:operator",
