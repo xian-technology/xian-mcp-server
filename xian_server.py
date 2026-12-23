@@ -897,14 +897,16 @@ async def list_txs_for_block(
         return f"❌ Error listing transactions for block: {str(ex)}"
 
 
-async def list_txs_by_sender(
-    sender: str = "",
-    limit: int = 100,
-    offset: int = 0,
+async def _list_txs_by(
+    field: str,
+    value: str,
+    limit: int,
+    offset: int,
 ) -> list[dict[str, Any]] | str:
-    """List indexed transactions for a sender."""
-    if not sender.strip():
-        return "❌ Error: Sender is required"
+    """List indexed transactions whose sender or contract has this value."""
+    value = value.strip()
+    if not value:
+        return f"❌ Error: {field.capitalize()} is required"
 
     try:
         limit = positive_int(limit, field="Limit")
@@ -914,26 +916,35 @@ async def list_txs_by_sender(
 
     try:
         return await _call_indexed_read(
-            "list_txs_by_sender",
-            sender.strip(),
+            f"list_txs_by_{field}",
+            value,
             limit=limit,
             offset=offset,
         )
     except Exception as ex:
         logger.debug(
-            "BDS sender transaction list unavailable, falling back to GraphQL",
+            f"BDS {field} transaction list unavailable, falling back to GraphQL",
             extra=exception_context(ex),
         )
 
     try:
         return await _graphql_list_txs_by_condition(
-            {"sender": sender.strip()},
+            {field: value},
             limit=limit,
             offset=offset,
         )
     except Exception as ex:
-        logger.error("Error listing transactions by sender", extra=exception_context(ex))
-        return f"❌ Error listing transactions by sender: {str(ex)}"
+        logger.error(f"Error listing transactions by {field}", extra=exception_context(ex))
+        return f"❌ Error listing transactions by {field}: {str(ex)}"
+
+
+async def list_txs_by_sender(
+    sender: str = "",
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict[str, Any]] | str:
+    """List indexed transactions for a sender."""
+    return await _list_txs_by("sender", sender, limit, offset)
 
 
 async def list_txs_by_contract(
@@ -942,37 +953,7 @@ async def list_txs_by_contract(
     offset: int = 0,
 ) -> list[dict[str, Any]] | str:
     """List indexed transactions for a contract."""
-    if not contract.strip():
-        return "❌ Error: Contract is required"
-
-    try:
-        limit = positive_int(limit, field="Limit")
-        offset = non_negative_int(offset, field="Offset")
-    except ValueError as ex:
-        return f"❌ Error: {str(ex)}"
-
-    try:
-        return await _call_indexed_read(
-            "list_txs_by_contract",
-            contract.strip(),
-            limit=limit,
-            offset=offset,
-        )
-    except Exception as ex:
-        logger.debug(
-            "BDS contract transaction list unavailable, falling back to GraphQL",
-            extra=exception_context(ex),
-        )
-
-    try:
-        return await _graphql_list_txs_by_condition(
-            {"contract": contract.strip()},
-            limit=limit,
-            offset=offset,
-        )
-    except Exception as ex:
-        logger.error("Error listing transactions by contract", extra=exception_context(ex))
-        return f"❌ Error listing transactions by contract: {str(ex)}"
+    return await _list_txs_by("contract", contract, limit, offset)
 
 
 async def get_events_for_tx(tx_hash: str = "") -> list[dict[str, Any]] | str:

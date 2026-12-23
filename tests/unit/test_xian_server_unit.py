@@ -982,18 +982,24 @@ class TestCompatibilityRegressions:
             await xian_server._get_rpc_block(16)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("list_txs", "field"),
+        [(list_txs_by_sender, "sender"), (list_txs_by_contract, "contract")],
+    )
     async def test_transaction_list_falls_back_to_graphql_when_bds_fails(
         self,
         monkeypatch,
+        list_txs,
+        field,
     ):
         async def fake_indexed_read(*_args, **_kwargs):
             raise RuntimeError("bds unavailable")
 
         async def fake_graphql_list(condition, *, limit, offset):
-            assert condition == {"sender": "alice"}
+            assert condition == {field: "alice"}
             assert limit == 5
             assert offset == 2
-            return [{"tx_hash": "tx-1", "sender": "alice"}]
+            return [{"tx_hash": "tx-1", field: "alice"}]
 
         monkeypatch.setattr(xian_server, "_call_indexed_read", fake_indexed_read)
         monkeypatch.setattr(
@@ -1002,9 +1008,20 @@ class TestCompatibilityRegressions:
             fake_graphql_list,
         )
 
-        result = await list_txs_by_sender("alice", limit=5, offset=2)
+        result = await list_txs(" alice ", limit=5, offset=2)
 
-        assert result == [{"tx_hash": "tx-1", "sender": "alice"}]
+        assert result == [{"tx_hash": "tx-1", field: "alice"}]
+        assert await list_txs("  ") == f"❌ Error: {field.capitalize()} is required"
+        assert (await list_txs("alice", limit=0)).startswith("❌ Error: Limit")
+
+        async def failing_graphql_list(*_args, **_kwargs):
+            raise RuntimeError("graphql unavailable")
+
+        monkeypatch.setattr(xian_server, "_graphql_list_txs_by_condition", failing_graphql_list)
+        assert (
+            await list_txs("alice")
+            == f"❌ Error listing transactions by {field}: graphql unavailable"
+        )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
