@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- `send_tokens` and the DEX plans refuse a recipient that is not an account. Before,
+  "send 5 XIAN to alice" paid the text `alice`, which nobody controls, instead of the
+  account behind that registered name.
 - Transactions that withdraw a validator stake supply the larger chi margin these
   calls need (20 for `undelegate` and `unbond_self`, 120 for `claim_unbond`)
   instead of 2, and wait briefly when the node has no room to simulate. The

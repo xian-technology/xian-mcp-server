@@ -1232,7 +1232,7 @@ class TestCompatibilityRegressions:
 
             async def send(self, amount, to_address, token, **_options):
                 assert amount == 5
-                assert to_address == "receiver"
+                assert to_address == TEST_RECEIVER_PUBLIC_KEY
                 assert token == "currency"
                 return TransactionSubmission.from_dict(
                     {
@@ -1254,12 +1254,32 @@ class TestCompatibilityRegressions:
 
         result = await send_tokens(
             private_key="1" * 64,
-            to_address="receiver",
+            to_address=f" {TEST_RECEIVER_PUBLIC_KEY} ",
             amount=5,
         )
 
         assert isinstance(result, dict)
         assert result["tx_hash"] == "def"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "recipient", ["alice", "Alice", "a" * 63, "A" * 64, "currency", "con_Token"]
+    )
+    async def test_never_pays_a_text_that_is_no_account(self, monkeypatch, recipient):
+        monkeypatch.setattr(xian_server, "XianAsync", None)
+        dex_call = {"account": TEST_RECEIVER_PUBLIC_KEY, "recipient": recipient}
+        results = [
+            await send_tokens(private_key="1" * 64, to_address=recipient, amount=5),
+            await dex_tools.dex_plan_swap(
+                **dex_call, token_in="currency", token_out="con_a", amount="1"
+            ),
+            await dex_tools.dex_plan_add_liquidity(**dex_call, token_a="currency", token_b="con_a"),
+            await dex_tools.dex_plan_remove_liquidity(
+                **dex_call, token_a="currency", token_b="con_a"
+            ),
+        ]
+        for result in results:
+            assert "resolve" in str(result) and "is not an account" in str(result), result
 
     @pytest.mark.asyncio
     async def test_buy_and_sell_defaults_match_tool_schema(self, monkeypatch):

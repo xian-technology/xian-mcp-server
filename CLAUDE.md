@@ -120,6 +120,8 @@ Lists all token balances for an address.
 
 #### send_tokens(private_key, to_address, token_contract, amount)
 Sends tokens to another address.
+- `to_address`: 64 lowercase hex characters, or a `con_` contract. A registered
+  name is refused: first simulate `con_nameservice.resolve(name)`
 - `amount`: Exact decimal string (e.g., `"10.5"`) or integer
 - `token_contract`: "currency" or any token contract name
 - Returns the submission with `tx_hash`, observed `admission`, `finalized`,

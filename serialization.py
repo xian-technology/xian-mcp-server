@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
@@ -51,6 +52,20 @@ def exact_amount(value: Any, *, field: str, positive: bool = False) -> Decimal:
     if positive and amount <= 0:
         raise ValueError(f"{field} must be positive")
     return amount
+
+
+def recipient_account(value: str) -> str:
+    """The account that receives tokens. Token contracts accept any text, so a
+    registered name or a cut address would pay an account that nobody controls.
+    """
+    account = value.strip()
+    if re.fullmatch(r"[0-9a-f]{64}|con_[a-z0-9_]+", account):
+        return account
+    raise ValueError(
+        f"Recipient {account!r} is not an account: use the 64 lowercase hex characters of an "
+        "address, or a con_ contract. For a registered name, first simulate "
+        "con_nameservice.resolve(name) and confirm the address with the user"
+    )
 
 
 def include_raw_payloads() -> bool:

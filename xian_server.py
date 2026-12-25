@@ -47,6 +47,7 @@ from serialization import (
     non_negative_int,
     normalize_for_transport,
     positive_int,
+    recipient_account,
 )
 from transaction_signer import signer_available, transaction_wallet
 from xian_connection import (
@@ -1170,6 +1171,7 @@ async def send_tokens(
         return "❌ Error: Recipient address is required"
     try:
         amount = exact_amount(amount, field="Amount", positive=True)
+        to_address = recipient_account(to_address)
     except ValueError as exc:
         return f"❌ Error: {exc}"
 
@@ -2277,7 +2279,10 @@ TOOL_SPECS: List[dict[str, Any]] = [
                     "type": "string",
                     "description": "Private key of the sender",
                 },
-                "to_address": {"type": "string", "description": "Recipient address"},
+                "to_address": {
+                    "type": "string",
+                    "description": "Recipient address (64 hex) or con_ contract, not a name",
+                },
                 "token_contract": {
                     "type": "string",
                     "description": "Token contract name (default: 'currency')",

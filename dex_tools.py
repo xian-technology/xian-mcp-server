@@ -28,6 +28,7 @@ from serialization import (
     non_negative_int,
     normalize_for_transport,
     positive_int,
+    recipient_account,
 )
 from transaction_signer import signer_available, transaction_wallet
 from xian_connection import (
@@ -606,6 +607,7 @@ async def dex_plan_swap(
     try:
         if not account.strip() or not recipient.strip():
             return _error("Account and explicit recipient are required")
+        recipient = recipient_account(recipient)
         if mode not in {"exact_in", "exact_out"}:
             return _error("Mode must be exact_in or exact_out")
         if fee_on_transfer not in {"auto", "plain", "supporting"}:
@@ -664,7 +666,7 @@ async def dex_plan_swap(
             "amountIn": _wire_amount(call_amount_in),
             "amountOutMin": _wire_amount(amount_out_min),
             "src": quote["token_in"],
-            "to": recipient.strip(),
+            "to": recipient,
             "deadline": deadline_value,
         }
         kwargs["pair" if single else "path"] = quote["path"][0] if single else quote["path"]
@@ -682,7 +684,7 @@ async def dex_plan_swap(
         plan.update(
             {
                 "account": account.strip(),
-                "recipient": recipient.strip(),
+                "recipient": recipient,
                 "route": {"path": quote["path"], "tokens": route_tokens, "hops": quote["hops"]},
                 "amounts": {
                     "requested": _decimal(amount, field="Amount", positive=True),
@@ -794,6 +796,7 @@ async def dex_plan_add_liquidity(
             return _error("token_a and token_b must be different non-empty contracts")
         if not account.strip() or not recipient.strip():
             return _error("Account and explicit recipient are required")
+        recipient = recipient_account(recipient)
         desired_a = _decimal(amount_a_desired, field="Amount A desired", positive=True)
         desired_b = _decimal(amount_b_desired, field="Amount B desired", positive=True)
         slip = _slippage_bps(slippage_bps)
@@ -841,7 +844,7 @@ async def dex_plan_add_liquidity(
                 "amountBDesired": _wire_amount(desired_b),
                 "amountAMin": _wire_amount(min_a),
                 "amountBMin": _wire_amount(min_b),
-                "to": recipient.strip(),
+                "to": recipient,
                 "deadline": deadline_value,
                 "lpToken": str(lp_token),
             },
@@ -855,7 +858,7 @@ async def dex_plan_add_liquidity(
         plan.update(
             {
                 "account": account.strip(),
-                "recipient": recipient.strip(),
+                "recipient": recipient,
                 "pair": pair,
                 "lp_token": str(lp_token),
                 "amounts": {
@@ -896,6 +899,7 @@ async def dex_plan_remove_liquidity(
             return _error("token_a and token_b must be different non-empty contracts")
         if not account.strip() or not recipient.strip():
             return _error("Account and explicit recipient are required")
+        recipient = recipient_account(recipient)
         liquidity_value = _decimal(liquidity, field="Liquidity", positive=True)
         slip = _slippage_bps(slippage_bps)
         pair = await _pair_for_tokens(token_a, token_b)
@@ -933,7 +937,7 @@ async def dex_plan_remove_liquidity(
                 "liquidity": _wire_amount(liquidity_value),
                 "amountAMin": _wire_amount(min_a),
                 "amountBMin": _wire_amount(min_b),
-                "to": recipient.strip(),
+                "to": recipient,
                 "deadline": deadline_value,
             },
         }
@@ -941,7 +945,7 @@ async def dex_plan_remove_liquidity(
         plan.update(
             {
                 "account": account.strip(),
-                "recipient": recipient.strip(),
+                "recipient": recipient,
                 "pair": pair,
                 "lp_token": pair["lp_token"],
                 "amounts": {
