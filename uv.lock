@@ -1331,7 +1331,7 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.3.0,<2" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.15.12,<0.16" },
     { name = "uvicorn", specifier = ">=0.46.0,<0.47" },
-    { name = "xian-tech-py", extras = ["eth", "hd", "hybrid"], specifier = "==0.8.0" },
+    { name = "xian-tech-py", extras = ["eth", "hd", "hybrid"], specifier = "==0.8.2" },
     { name = "xian-tech-runtime-types", specifier = ">=0.1.8,<0.2" },
 ]
 provides-extras = ["dev"]
@@ -1355,7 +1355,7 @@ hybrid = [
 
 [[package]]
 name = "xian-tech-py"
-version = "0.8.0"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -1363,9 +1363,9 @@ dependencies = [
     { name = "xian-tech-accounts" },
     { name = "xian-tech-runtime-types" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/85/59/69d16bdbe42c2dc99e037aa3aceb8b3883b39def11593903788047d0c7f9/xian_tech_py-0.8.0.tar.gz", hash = "sha256:49db23f4c0a506d4bf8b135168cb8b71156dd4fc05612b363bfe63a0e8abb177", size = 78807, upload-time = "2026-12-22T09:57:06.878Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/b7/1969b87d17ed15063af1f5280a70911253308fc0c4529bb0b7dc3288dc0f/xian_tech_py-0.8.2.tar.gz", hash = "sha256:365d73446a9207ecacc41d99979c976144e6c2811de194c5881412281891ff02", size = 80772, upload-time = "2026-12-24T08:17:09.275Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/f9/d5ca7615e0a177feeca31801885a7f7d05162f5e7fd42fee658c6a946dd9/xian_tech_py-0.8.0-py3-none-any.whl", hash = "sha256:0362e4aac97a64a62f89011cf552ab8c328bb388adb74a0a2ae773a1d95b3554", size = 76284, upload-time = "2026-12-22T09:57:05.686Z" },
+    { url = "https://files.pythonhosted.org/packages/16/ca/0d58f17f1ec0bcabe3cec454c99cb895145324d46c0043a62546e0d81434/xian_tech_py-0.8.2-py3-none-any.whl", hash = "sha256:6c6d6012109b1115b6e6a9eb0dc5fcfa419279494af483b0cac73b666ff70895", size = 77714, upload-time = "2026-12-24T08:17:06.786Z" },
 ]
 
 [package.optional-dependencies]

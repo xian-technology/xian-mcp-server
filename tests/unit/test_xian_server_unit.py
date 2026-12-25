@@ -1069,6 +1069,33 @@ class TestCompatibilityRegressions:
         }
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("contract", "function", "margin"),
+        [
+            ("currency", "transfer", 2),
+            ("validators", "undelegate", 20),
+            ("validators", "claim_unbond", 120),
+        ],
+    )
+    async def test_send_transaction_supplies_the_margin_of_the_call(
+        self, monkeypatch, contract, function, margin
+    ):
+        sdk = xian_server.XianAsync
+        simulation = {"estimated": 500, "simulation": {"status": 0, "chi_used": 500}}
+        broadcast = AsyncMock(return_value={"result": {"code": 0, "hash": "AB" * 32}})
+        monkeypatch.setattr(xian_server, "CHAIN_ID", "xian-test")
+        monkeypatch.setattr(sdk, "_read_network_nonce", AsyncMock(return_value=0))
+        monkeypatch.setattr(sdk, "estimate_chi", AsyncMock(return_value=simulation))
+        monkeypatch.setattr(sdk, "_broadcast_once", broadcast)
+
+        result = await send_transaction(
+            private_key="1" * 64, contract=contract, function=function, kwargs={}
+        )
+
+        broadcast.assert_awaited_once()
+        assert result["chi_supplied"] == 500 + margin
+
+    @pytest.mark.asyncio
     async def test_send_transaction_normalizes_submission_objects(self, monkeypatch):
         class FakeWallet:
             def __init__(self, private_key):
