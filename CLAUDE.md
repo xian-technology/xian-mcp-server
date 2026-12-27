@@ -272,12 +272,13 @@ Sells tokens on the DEX.
 ### Cryptographic Operations
 
 #### sign_message(private_key, message)
-Signs a message with Ed25519.
+Signs a text the way the Xian wallets do: together with the chain ID and the
+account, so the signature is never valid for a transaction or a permit.
 - Returns: signature (hex string)
 - Use for authentication or proof of ownership
 
 #### verify_signature(address, message, signature)
-Verifies message signature.
+Verifies a signature made by `sign_message` or a Xian wallet on this chain.
 - Returns: boolean (true if valid)
 - Use to authenticate messages
 

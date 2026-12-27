@@ -1288,8 +1288,20 @@ async def simulate_transaction(
         return f"❌ Error simulating transaction: {str(ex)}"
 
 
+def _message_payload(address: str, message: str) -> str:
+    """The text a Xian wallet signs for a message: never a valid transaction or permit."""
+    fields = (("chain-id", CHAIN_ID), ("account", address), ("message", message))
+    return "\n".join(
+        [
+            "\x19Xian Signed Message:",
+            "1",
+            *(f"{name}:{len(value.encode())}:{value}" for name, value in fields),
+        ]
+    )
+
+
 async def sign_message(private_key: str = "", message: str = "") -> dict[str, str] | str:
-    """Sign a message with a wallet's private key."""
+    """Sign a message, bound to this chain and account, with a wallet's private key."""
     if not private_key.strip():
         return "❌ Error: Private key is required"
     if not message.strip():
@@ -1299,7 +1311,7 @@ async def sign_message(private_key: str = "", message: str = "") -> dict[str, st
 
     try:
         wallet = Wallet(private_key.strip())
-        signature = wallet.sign_msg(message)
+        signature = wallet.sign_msg(_message_payload(wallet.public_key, message))
 
         return {
             "signature": signature,
@@ -1321,7 +1333,8 @@ async def verify_signature(address: str = "", message: str = "", signature: str 
     logger.debug("Verifying signature")
 
     try:
-        return verify_msg(address, message, signature)
+        address = address.strip().lower()
+        return verify_msg(address, _message_payload(address, message), signature)
     except Exception as ex:
         logger.error("Error verifying signature", extra=exception_context(ex))
         return f"❌ Error verifying signature: {str(ex)}"
@@ -2506,7 +2519,10 @@ TOOL_SPECS: List[dict[str, Any]] = [
     },
     {
         "name": "sign_message",
-        "description": "Sign a message with a private key",
+        "description": (
+            "Sign a text the way the Xian wallets do, bound to this chain and account. "
+            "The signature can never authorize a transaction"
+        ),
         "schema": {
             "type": "object",
             "properties": {
@@ -2523,7 +2539,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
     },
     {
         "name": "verify_signature",
-        "description": "Verify a message signature",
+        "description": "Verify a signature that sign_message or a Xian wallet made for a text",
         "schema": {
             "type": "object",
             "properties": {

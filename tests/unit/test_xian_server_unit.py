@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from xian_py.exception import AbciError
 from xian_py.models import BdsStatus, TransactionReceipt, TransactionSubmission
-from xian_py.transaction import prepare_transaction
+from xian_py.transaction import create_tx, prepare_transaction
+from xian_py.wallet import Wallet, verify_msg
 from xian_runtime_types.collections import ContractingFrozenSet, ContractingSet
 
 import dex_tools
@@ -637,6 +638,33 @@ class TestCryptography:
         assert isinstance(result, dict)
         assert "signature" in result
         assert len(result["signature"]) > 0
+
+    @pytest.mark.asyncio
+    async def test_a_signed_message_cannot_be_used_as_a_transaction(self):
+        payload = {
+            "chain_id": xian_server.CHAIN_ID,
+            "contract": "currency",
+            "function": "transfer",
+            "kwargs": {"amount": 7, "to": "ab" * 32},
+            "nonce": 0,
+            "sender": TEST_SENDER_PUBLIC_KEY,
+            "chi_supplied": 600,
+        }
+        text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        signed_message = (await sign_message(TEST_PRIVATE_KEY, text))["signature"]
+        assert (
+            signed_message != create_tx(payload, Wallet(TEST_PRIVATE_KEY))["metadata"]["signature"]
+        )
+        assert await verify_signature(TEST_SENDER_PUBLIC_KEY, text, signed_message) is True
+
+    @pytest.mark.asyncio
+    async def test_a_message_is_signed_the_way_the_xian_wallets_sign_it(self):
+        signature = (await sign_message(TEST_PRIVATE_KEY, "snowman ☃"))["signature"]
+        text = (
+            f"\x19Xian Signed Message:\n1\nchain-id:{len(xian_server.CHAIN_ID)}:"
+            f"{xian_server.CHAIN_ID}\naccount:64:{TEST_SENDER_PUBLIC_KEY}\nmessage:11:snowman ☃"
+        )
+        assert verify_msg(TEST_SENDER_PUBLIC_KEY, text, signature) is True
 
     @pytest.mark.asyncio
     async def test_verify_signature(self):

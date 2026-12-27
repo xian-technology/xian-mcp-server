@@ -6,6 +6,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ## Unreleased
 
+### Breaking
+
+- `sign_message` signs the same envelope as the Xian wallets, with the chain ID and
+  the account. Before, it signed any text as it was: a text that was a transaction
+  gave a valid payment. **Signatures made with an earlier version no longer verify**
+  with `verify_signature`; sign those texts again.
+
 ### Fixed
 
 - `list_blocks` returns at most 1000 blocks from a node without an index, as from
