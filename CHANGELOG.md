@@ -12,6 +12,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
   the account. Before, it signed any text as it was: a text that was a transaction
   gave a valid payment. **Signatures made with an earlier version no longer verify**
   with `verify_signature`; sign those texts again.
+- `dex_submit_swap`, `dex_submit_add_liquidity` and `dex_submit_remove_liquidity`
+  ask again for the recipient, the tokens, what is spent and the least that comes
+  back: every field of the new `confirm` object of the plan. An assistant's approval
+  dialog showed only the `plan_id` before. A difference from the plan is refused
+  before anything is signed.
 
 ### Fixed
 

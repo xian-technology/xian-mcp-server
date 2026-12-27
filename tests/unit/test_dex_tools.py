@@ -374,6 +374,113 @@ async def test_liquidity_plans_match_router_and_lp_semantics(monkeypatch):
     assert remove["amounts"]["expected_b"] == "100"
 
 
+@pytest.fixture
+def plannable(quote_chain, monkeypatch):
+    """Plan every kind of trade offline; signing or sending anything fails the test."""
+
+    async def pair_for(token_a, token_b):
+        return PAIRS[0]
+
+    read = dex_tools._call
+
+    async def call(contract, function, **kwargs):
+        if function == "registeredLpTokenFor":
+            return "lp_ab"
+        return await read(contract, function, **kwargs)
+
+    async def allowance(token, account, spender):
+        return dex_tools.Decimal(0)
+
+    async def flags(tokens):
+        return {token: False for token in tokens}
+
+    def wallet(*_args):
+        raise AssertionError("the plan reached the signer")
+
+    monkeypatch.setattr(dex_tools, "_pair_for_tokens", pair_for)
+    monkeypatch.setattr(dex_tools, "_call", call)
+    monkeypatch.setattr(dex_tools, "_allowance", allowance)
+    monkeypatch.setattr(dex_tools, "_fee_flags", flags)
+    monkeypatch.setattr(dex_tools, "transaction_wallet", wallet)
+
+    tokens = {"account": TEST_ADDRESS, "recipient": TEST_ADDRESS}
+    swap = {"token_in": "token_a", "token_out": "token_b", **tokens}
+    pair = {"token_a": "token_a", "token_b": "token_b", **tokens}
+
+    async def plan(kind):
+        if kind == "add":
+            return await dex_tools.dex_plan_add_liquidity(
+                amount_a_desired=10, amount_b_desired=20, **pair
+            )
+        if kind == "remove":
+            return await dex_tools.dex_plan_remove_liquidity(liquidity=10, **pair)
+        return await dex_tools.dex_plan_swap(amount=10, mode=kind, **swap)
+
+    return plan
+
+
+SUBMITTERS = {
+    "exact_in": dex_tools.dex_submit_swap,
+    "exact_out": dex_tools.dex_submit_swap,
+    "add": dex_tools.dex_submit_add_liquidity,
+    "remove": dex_tools.dex_submit_remove_liquidity,
+}
+CONFIRMED = {
+    "exact_in": {"token_in": "src", "amount_in": "amountIn", "minimum_output": "amountOutMin"},
+    "exact_out": {"token_in": "src", "amount_in": "amountIn", "minimum_output": "amountOutMin"},
+    "add": {
+        "token_a": "tokenA",
+        "amount_a_desired": "amountADesired",
+        "minimum_a": "amountAMin",
+        "token_b": "tokenB",
+        "amount_b_desired": "amountBDesired",
+        "minimum_b": "amountBMin",
+    },
+    "remove": {
+        "liquidity": "liquidity",
+        "token_a": "tokenA",
+        "minimum_a": "amountAMin",
+        "token_b": "tokenB",
+        "minimum_b": "amountBMin",
+    },
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", SUBMITTERS)
+async def test_plan_names_what_the_signed_call_spends_and_guarantees(plannable, kind):
+    plan = await plannable(kind)
+    signed = plan["call"]["kwargs"]
+    expected = {"recipient": signed["to"]}
+    for name, argument in CONFIRMED[kind].items():
+        value = signed[argument]
+        expected[name] = value["__fixed__"] if isinstance(value, dict) else value
+    if kind in {"exact_in", "exact_out"}:
+        expected["token_out"] = "token_b"
+    assert plan["confirm"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", SUBMITTERS)
+async def test_submit_refuses_anything_that_differs_from_the_plan(plannable, kind):
+    fields = (await plannable(kind))["confirm"]
+    for name in fields:
+        plan = await plannable(kind)
+        changed = {**plan["confirm"], name: "1" if name[:5] in {"amoun", "minim", "liqui"} else "x"}
+        result = await SUBMITTERS[kind](TEST_PRIVATE_KEY, plan["plan_id"], **changed)
+        assert result["ok"] is False
+        assert f"{name} is {plan['confirm'][name]!r} in the plan" in result["error"]
+        assert "transactions" not in result
+
+
+@pytest.mark.asyncio
+async def test_submit_compares_amounts_by_value(plannable):
+    plan = await plannable("exact_in")
+    same = {**plan["confirm"], "amount_in": "10.0"}
+    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, plan["plan_id"], **same)
+    assert "reached the signer" in result["error"]
+
+
 @pytest.mark.asyncio
 async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
     sent: list[tuple[str, str, dict[str, Any]]] = []
@@ -408,6 +515,13 @@ async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
         "network": {"chain_id": dex_tools.CHAIN_ID},
         "account": account,
         "recipient": account,
+        "confirm": {
+            "recipient": account,
+            "token_in": "token_a",
+            "amount_in": "10",
+            "token_out": "token_b",
+            "minimum_output": "9",
+        },
         "deadline": {
             "absolute": {"__time__": [2099, 1, 1, 0, 0, 0, 0]},
             "iso": "2099-01-01T00:00:00+00:00",
@@ -433,7 +547,9 @@ async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
     }
     issued = dex_tools.PLAN_REGISTRY.issue(plan)
     issued["calls"][1]["kwargs"]["amountIn"] = 999_999.0
-    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    result = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert result["simulated"] is True
     assert result["plan_digest"] == issued["plan_digest"]
     assert result["plan_status"] == "consumed"
@@ -442,7 +558,9 @@ async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
     assert sent[-1][2]["amountIn"] == {"__fixed__": "10"}
     assert result["final_transaction"]["tx_hash"] == "tx-2"
 
-    replay = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    replay = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert replay["ok"] is False
     assert "already consumed" in replay["error"]
     assert len(sent) == 2
@@ -476,8 +594,8 @@ async def test_plan_id_is_single_use_across_concurrent_submitters(monkeypatch):
     plan = _server_swap_plan()
     issued = dex_tools.PLAN_REGISTRY.issue(plan)
     results = await asyncio.gather(
-        dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"]),
-        dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"]),
+        dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]),
+        dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]),
     )
     assert sum(result.get("plan_status") == "consumed" for result in results) == 1
     assert sum(result.get("ok") is False for result in results) == 1
@@ -529,7 +647,9 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_s
     monkeypatch.setattr(dex_tools, "simulate_tx_async", simulate)
     plan = _server_swap_plan(with_approval=True)
     issued = dex_tools.PLAN_REGISTRY.issue(plan)
-    failed = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    failed = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert failed["ok"] is False
     assert error in failed["error"]
     expected_transactions = [normalize_for_transport(approval)]
@@ -538,7 +658,9 @@ async def test_partial_multi_call_failure_invalidates_plan(monkeypatch, router_s
     assert failed["transactions"] == expected_transactions
     assert sent == ["approve", "swapExactTokenForToken"]
 
-    replay = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    replay = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert replay["ok"] is False
     assert "already consumed" in replay["error"]
 
@@ -576,7 +698,9 @@ async def test_unfinalized_approval_stops_plan_before_swap(monkeypatch, failure,
 
     monkeypatch.setattr(dex_tools, "XianAsync", FakeXian)
     issued = dex_tools.PLAN_REGISTRY.issue(_server_swap_plan(with_approval=True))
-    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"], simulate=False)
+    result = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], simulate=False, **issued["confirm"]
+    )
 
     assert result["ok"] is False
     if failure is None:
@@ -614,6 +738,13 @@ def _server_swap_plan(*, with_approval: bool = False) -> dict[str, Any]:
         "network": {"chain_id": dex_tools.CHAIN_ID},
         "account": TEST_ADDRESS,
         "recipient": TEST_ADDRESS,
+        "confirm": {
+            "recipient": TEST_ADDRESS,
+            "token_in": "token_a",
+            "amount_in": "10",
+            "token_out": "token_b",
+            "minimum_output": "9",
+        },
         "deadline": {"absolute": deadline, "iso": "2099-01-01T00:00:00+00:00"},
         "calls": calls,
     }
@@ -645,23 +776,31 @@ async def test_submitter_consumes_plans_that_fail_binding_checks():
     wrong_chain = _server_swap_plan()
     wrong_chain["network"]["chain_id"] = "different-local-chain"
     issued = dex_tools.PLAN_REGISTRY.issue(wrong_chain)
-    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    result = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert result["ok"] is False
     assert "chain_id" in result["error"]
-    replay = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    replay = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert "already consumed" in replay["error"]
 
     wrong_operation = _server_swap_plan()
     wrong_operation["operation"] = "add_liquidity"
     issued = dex_tools.PLAN_REGISTRY.issue(wrong_operation)
-    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    result = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert result["ok"] is False
     assert "not valid for this submit tool" in result["error"]
 
     wrong_account = _server_swap_plan()
     wrong_account["account"] = "not-the-signing-account"
     issued = dex_tools.PLAN_REGISTRY.issue(wrong_account)
-    result = await dex_tools.dex_submit_swap(TEST_PRIVATE_KEY, issued["plan_id"])
+    result = await dex_tools.dex_submit_swap(
+        TEST_PRIVATE_KEY, issued["plan_id"], **issued["confirm"]
+    )
     assert result["ok"] is False
     assert "does not match the signing wallet" in result["error"]
 
@@ -853,7 +992,15 @@ def test_http_catalog_exposes_read_planners_and_gates_submitters(monkeypatch):
     submit_schema = next(
         tool["parameters"] for tool in enabled.json() if tool["name"] == "dex_submit_swap"
     )
-    assert submit_schema["required"] == ["private_key", "plan_id"]
+    assert submit_schema["required"] == [
+        "private_key",
+        "plan_id",
+        "recipient",
+        "token_in",
+        "amount_in",
+        "token_out",
+        "minimum_output",
+    ]
     assert "plan" not in submit_schema["properties"]
     caller_supplied_plan = TestClient(create_app()).post(
         "/tools/dex_submit_swap",
@@ -927,14 +1074,14 @@ def test_http_plan_id_round_trip_and_replay_rejection(monkeypatch):
     submitted = client.post(
         "/tools/dex_submit_swap",
         headers=headers,
-        json={"private_key": TEST_PRIVATE_KEY, "plan_id": plan["plan_id"]},
+        json={"private_key": TEST_PRIVATE_KEY, "plan_id": plan["plan_id"], **plan["confirm"]},
     )
     assert submitted.status_code == 200
     assert submitted.json()["result"]["final_transaction"]["tx_hash"] == "http-plan-id"
     replay = client.post(
         "/tools/dex_submit_swap",
         headers=headers,
-        json={"private_key": TEST_PRIVATE_KEY, "plan_id": plan["plan_id"]},
+        json={"private_key": TEST_PRIVATE_KEY, "plan_id": plan["plan_id"], **plan["confirm"]},
     )
     assert replay.json()["result"]["ok"] is False
 

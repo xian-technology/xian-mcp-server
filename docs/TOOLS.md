@@ -32,8 +32,11 @@ unsafe gate disabled. The three `dex_submit_*` tools are value-moving tools and
 use the same unsafe-wallet gate and HTTP bearer-token requirements as sends and
 legacy DEX helpers. Each planner stores an immutable canonical plan in a
 process-local registry and returns its complete audit JSON with an opaque
-`plan_id`, SHA-256 digest, issue time, and expiry. After confirmation, pass only
-that `plan_id` and the private key to the matching submitter. Submission claims
+`plan_id`, SHA-256 digest, issue time, and expiry. After confirmation, pass the
+private key, that `plan_id` and every field of the plan's `confirm` object to the
+matching submitter. The object holds the recipient, the tokens, what is spent and
+the least that comes back, so an approval dialog shows them. A value that differs
+from the plan is refused before anything is signed. Submission claims
 the stored plan exactly once before wallet validation or network work, simulates
 calls by default, then submits its required approvals and exact router call.
 If submission fails after the SDK returns any transaction results, the error

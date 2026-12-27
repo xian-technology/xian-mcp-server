@@ -161,7 +161,8 @@ do not appear in the list and cannot be called. To allow them, set
 `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1`; HTTP mode then also needs `XIAN_MCP_HTTP_TOKEN`.
 
 - Quotes and DEX plans work without this. A plan is signed only by the matching
-  `dex_submit_*` tool, once, and expires after five minutes.
+  `dex_submit_*` tool, once, and expires after five minutes. The tool asks again for the
+  recipient and the amounts, so your assistant shows them when it asks for approval.
 - Wallet tools return secret keys by design. Protect their results.
 - A pending result contains the transaction hash. Look it up before you sign another one.
 

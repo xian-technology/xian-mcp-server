@@ -1794,7 +1794,16 @@ class TestUnsafeToolGating:
         monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
 
         result = await xian_server.call_tool(
-            "dex_submit_swap", {"private_key": TEST_PRIVATE_KEY, "plan_id": "unknown-plan"}
+            "dex_submit_swap",
+            {
+                "private_key": TEST_PRIVATE_KEY,
+                "plan_id": "unknown-plan",
+                "recipient": TEST_SENDER_PUBLIC_KEY,
+                "token_in": "currency",
+                "amount_in": "10",
+                "token_out": "con_token",
+                "minimum_output": "9",
+            },
         )
 
         assert result.isError is True

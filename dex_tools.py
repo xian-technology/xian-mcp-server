@@ -12,6 +12,7 @@ import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_DOWN, Decimal, localcontext
+from inspect import signature
 from itertools import batched
 from typing import Any
 
@@ -685,6 +686,13 @@ async def dex_plan_swap(
             {
                 "account": account.strip(),
                 "recipient": recipient,
+                "confirm": {
+                    "recipient": recipient,
+                    "token_in": quote["token_in"],
+                    "amount_in": call_amount_in,
+                    "token_out": quote["token_out"],
+                    "minimum_output": amount_out_min,
+                },
                 "route": {"path": quote["path"], "tokens": route_tokens, "hops": quote["hops"]},
                 "amounts": {
                     "requested": _decimal(amount, field="Amount", positive=True),
@@ -859,6 +867,15 @@ async def dex_plan_add_liquidity(
             {
                 "account": account.strip(),
                 "recipient": recipient,
+                "confirm": {
+                    "recipient": recipient,
+                    "token_a": token_a,
+                    "amount_a_desired": desired_a,
+                    "minimum_a": min_a,
+                    "token_b": token_b,
+                    "amount_b_desired": desired_b,
+                    "minimum_b": min_b,
+                },
                 "pair": pair,
                 "lp_token": str(lp_token),
                 "amounts": {
@@ -946,6 +963,14 @@ async def dex_plan_remove_liquidity(
             {
                 "account": account.strip(),
                 "recipient": recipient,
+                "confirm": {
+                    "recipient": recipient,
+                    "liquidity": liquidity_value,
+                    "token_a": token_a,
+                    "minimum_a": min_a,
+                    "token_b": token_b,
+                    "minimum_b": min_b,
+                },
                 "pair": pair,
                 "lp_token": pair["lp_token"],
                 "amounts": {
@@ -1029,6 +1054,26 @@ def _validate_plan(plan: dict[str, Any], allowed_operations: set[str]) -> list[d
     return calls
 
 
+# The submit tools ask for these again: the approval dialog of an assistant shows
+# the user only the arguments of the call it wants to make.
+_CONFIRMED_TEXT = {"recipient", "token_in", "token_out", "token_a", "token_b"}
+
+
+def _check_confirmation(planned: dict[str, str], confirmed: dict[str, Any]) -> None:
+    for name, value in planned.items():
+        given = confirmed[name]
+        same = (
+            given == value
+            if name in _CONFIRMED_TEXT
+            else exact_amount(given, field=name) == exact_amount(value, field=name)
+        )
+        if not same:
+            raise ValueError(
+                f"{name} is {value!r} in the plan, not {given!r}. Nothing was signed. "
+                "Create a fresh plan and confirm it with the user"
+            )
+
+
 def _check_plan_transaction(transaction: TransactionSubmission, call: dict[str, Any]) -> None:
     entrypoint = f"{call['contract']}.{call['function']}"
     if not transaction.finalized:
@@ -1080,6 +1125,7 @@ async def _submit_plan(
     plan_id: str,
     allowed_operations: set[str],
     simulate: bool,
+    confirmed: dict[str, Any],
 ) -> dict[str, Any] | str:
     if not signer_available(private_key):
         return _error("Private key is required")
@@ -1092,6 +1138,7 @@ async def _submit_plan(
         claimed = PLAN_REGISTRY.claim(plan_id)
         plan = claimed.plan
         calls = _validate_plan(plan, allowed_operations)
+        _check_confirmation(plan["confirm"], confirmed)
         wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
         if plan.get("account") != wallet.public_key:
             return _error("Plan account does not match the signing wallet")
@@ -1129,26 +1176,87 @@ async def _submit_plan(
 
 
 async def dex_submit_swap(
-    private_key: str = "", plan_id: str = "", simulate: bool = True
+    private_key: str = "",
+    plan_id: str = "",
+    simulate: bool = True,
+    *,
+    recipient: str,
+    token_in: str,
+    amount_in: str | int,
+    token_out: str,
+    minimum_output: str | int,
 ) -> dict[str, Any] | str:
     return await _submit_plan(
         private_key,
         plan_id,
         {"swap_exact_in", "swap_exact_out_intent"},
         simulate,
+        {
+            "recipient": recipient,
+            "token_in": token_in,
+            "amount_in": amount_in,
+            "token_out": token_out,
+            "minimum_output": minimum_output,
+        },
     )
 
 
 async def dex_submit_add_liquidity(
-    private_key: str = "", plan_id: str = "", simulate: bool = True
+    private_key: str = "",
+    plan_id: str = "",
+    simulate: bool = True,
+    *,
+    recipient: str,
+    token_a: str,
+    amount_a_desired: str | int,
+    minimum_a: str | int,
+    token_b: str,
+    amount_b_desired: str | int,
+    minimum_b: str | int,
 ) -> dict[str, Any] | str:
-    return await _submit_plan(private_key, plan_id, {"add_liquidity"}, simulate)
+    return await _submit_plan(
+        private_key,
+        plan_id,
+        {"add_liquidity"},
+        simulate,
+        {
+            "recipient": recipient,
+            "token_a": token_a,
+            "amount_a_desired": amount_a_desired,
+            "minimum_a": minimum_a,
+            "token_b": token_b,
+            "amount_b_desired": amount_b_desired,
+            "minimum_b": minimum_b,
+        },
+    )
 
 
 async def dex_submit_remove_liquidity(
-    private_key: str = "", plan_id: str = "", simulate: bool = True
+    private_key: str = "",
+    plan_id: str = "",
+    simulate: bool = True,
+    *,
+    recipient: str,
+    liquidity: str | int,
+    token_a: str,
+    minimum_a: str | int,
+    token_b: str,
+    minimum_b: str | int,
 ) -> dict[str, Any] | str:
-    return await _submit_plan(private_key, plan_id, {"remove_liquidity"}, simulate)
+    return await _submit_plan(
+        private_key,
+        plan_id,
+        {"remove_liquidity"},
+        simulate,
+        {
+            "recipient": recipient,
+            "liquidity": liquidity,
+            "token_a": token_a,
+            "minimum_a": minimum_a,
+            "token_b": token_b,
+            "minimum_b": minimum_b,
+        },
+    )
 
 
 async def dex_wait_live_event(
@@ -1377,6 +1485,38 @@ _PLAN_ID_SCHEMA = {
     "description": "Single-use opaque plan_id returned by the matching dex_plan_* tool",
 }
 
+
+def _submit_spec(handler: Any, planner: str) -> dict[str, Any]:
+    confirmed = [
+        name
+        for name, parameter in signature(handler).parameters.items()
+        if parameter.kind is parameter.KEYWORD_ONLY
+    ]
+    return {
+        "name": handler.__name__,
+        "description": (
+            f"Simulate, sign and submit the stored {planner} plan once. Copy every field of its "
+            "`confirm` object, so that the user approves what is spent, the least they get and "
+            "who gets it. Any difference from the plan is refused before signing"
+        ),
+        "schema": {
+            "type": "object",
+            "properties": {
+                "private_key": {"type": "string"},
+                "plan_id": _PLAN_ID_SCHEMA,
+                **{
+                    name: {"type": "string"} if name in _CONFIRMED_TEXT else AMOUNT_SCHEMA
+                    for name in confirmed
+                },
+                "simulate": {"type": "boolean", "default": True},
+            },
+            "required": ["private_key", "plan_id", *confirmed],
+        },
+        "unsafe": True,
+        "handler": handler,
+    }
+
+
 DEX_TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "dex_list_pairs",
@@ -1476,21 +1616,7 @@ DEX_TOOL_SPECS: list[dict[str, Any]] = [
         },
         "handler": dex_plan_swap,
     },
-    {
-        "name": "dex_submit_swap",
-        "description": "Consume, simulate, and submit the exact server-stored dex_plan_swap plan",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "private_key": {"type": "string"},
-                "plan_id": _PLAN_ID_SCHEMA,
-                "simulate": {"type": "boolean", "default": True},
-            },
-            "required": ["private_key", "plan_id"],
-        },
-        "unsafe": True,
-        "handler": dex_submit_swap,
-    },
+    _submit_spec(dex_submit_swap, "dex_plan_swap"),
     {
         "name": "dex_plan_add_liquidity",
         "description": "Issue a single-use addLiquidity plan with exact calls, digest, and expiry",
@@ -1517,21 +1643,7 @@ DEX_TOOL_SPECS: list[dict[str, Any]] = [
         },
         "handler": dex_plan_add_liquidity,
     },
-    {
-        "name": "dex_submit_add_liquidity",
-        "description": "Consume, simulate, and submit the exact server-stored add-liquidity plan",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "private_key": {"type": "string"},
-                "plan_id": _PLAN_ID_SCHEMA,
-                "simulate": {"type": "boolean", "default": True},
-            },
-            "required": ["private_key", "plan_id"],
-        },
-        "unsafe": True,
-        "handler": dex_submit_add_liquidity,
-    },
+    _submit_spec(dex_submit_add_liquidity, "dex_plan_add_liquidity"),
     {
         "name": "dex_plan_remove_liquidity",
         "description": "Issue a single-use removeLiquidity plan with exact calls, digest, and expiry",
@@ -1550,21 +1662,7 @@ DEX_TOOL_SPECS: list[dict[str, Any]] = [
         },
         "handler": dex_plan_remove_liquidity,
     },
-    {
-        "name": "dex_submit_remove_liquidity",
-        "description": "Consume, simulate, and submit the exact server-stored remove-liquidity plan",
-        "schema": {
-            "type": "object",
-            "properties": {
-                "private_key": {"type": "string"},
-                "plan_id": _PLAN_ID_SCHEMA,
-                "simulate": {"type": "boolean", "default": True},
-            },
-            "required": ["private_key", "plan_id"],
-        },
-        "unsafe": True,
-        "handler": dex_submit_remove_liquidity,
-    },
+    _submit_spec(dex_submit_remove_liquidity, "dex_plan_remove_liquidity"),
     {
         "name": "dex_wait_live_event",
         "description": (

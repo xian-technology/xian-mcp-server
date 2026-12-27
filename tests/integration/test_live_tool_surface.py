@@ -323,13 +323,15 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
             tool="dex_plan_swap",
         )
         swap_result = _assert_success(
-            await dex_submit_swap(private_key, swap_plan["plan_id"]),
+            await dex_submit_swap(private_key, swap_plan["plan_id"], **swap_plan["confirm"]),
             tool="dex_submit_swap",
         )
         await _wait_for_indexed_tx(_tx_hash(swap_result["final_transaction"]))
-        replay = await dex_submit_swap(private_key, swap_plan["plan_id"])
+        replay = await dex_submit_swap(private_key, swap_plan["plan_id"], **swap_plan["confirm"])
         assert replay["ok"] is False
-        tampered = await dex_submit_swap(private_key, f"{swap_plan['plan_id']}x")
+        tampered = await dex_submit_swap(
+            private_key, f"{swap_plan['plan_id']}x", **swap_plan["confirm"]
+        )
         assert tampered["ok"] is False
 
         approve_result = _assert_success(
@@ -399,7 +401,9 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
                 tool="dex_plan_add_liquidity",
             )
             add_result = _assert_success(
-                await dex_submit_add_liquidity(private_key, add_plan["plan_id"]),
+                await dex_submit_add_liquidity(
+                    private_key, add_plan["plan_id"], **add_plan["confirm"]
+                ),
                 tool="dex_submit_add_liquidity",
             )
             await _wait_for_indexed_tx(_tx_hash(add_result["final_transaction"]))
@@ -419,7 +423,9 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
                     tool="dex_plan_remove_liquidity",
                 )
                 remove_result = _assert_success(
-                    await dex_submit_remove_liquidity(private_key, remove_plan["plan_id"]),
+                    await dex_submit_remove_liquidity(
+                        private_key, remove_plan["plan_id"], **remove_plan["confirm"]
+                    ),
                     tool="dex_submit_remove_liquidity",
                 )
                 await _wait_for_indexed_tx(_tx_hash(remove_result["final_transaction"]))

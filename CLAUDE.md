@@ -204,8 +204,11 @@ Prefer the first-class `dex_*` workflow for agents:
    route, exact approval and action calls, slippage minimums, absolute deadline,
    fee-on-transfer choice, chain binding, an opaque `plan_id`, canonical digest,
    and issue/expiry timestamps.
-4. After explicit user approval, pass only the returned `plan_id` and private
-   key to its matching `dex_submit_*` tool. Submitters are hidden unless
+4. After explicit user approval, call the matching `dex_submit_*` tool with the
+   private key, the returned `plan_id` and every field of the plan's `confirm`
+   object: the recipient, the tokens, what is spent and the least that comes
+   back. They show the user what the call does. Any difference from the plan is
+   refused before signing. Submitters are hidden unless
    `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1`, simulate by default, and verify that
    the stored plan account matches the private key. A submission attempt
    atomically consumes the plan before any calls are sent, so retry by creating
@@ -319,7 +322,7 @@ Decrypts received message.
 3. dex_plan_swap(..., account=address, recipient=address)
    - Show exact calls, approvals, minimum output, deadline, price impact, and warnings
 4. Confirm the complete plan with the user
-5. dex_submit_swap(private_key, plan_id=plan.plan_id)
+5. dex_submit_swap(private_key, plan_id=plan.plan_id, **plan.confirm)
 6. get_transaction(tx_hash) to verify finality
 7. dex_wait_live_event(...) for a pre-started low-latency wait, or
    dex_list_events(after_id=...) for durable verification/recovery
