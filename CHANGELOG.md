@@ -20,6 +20,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Changed
 
+- The configured signer (`XIAN_ACTIVE_BACKUP_FILE`) can be a new account that never
+  sent anything. Its first transaction carries the keys.
 - Contract source comes in parts of at most 40,000 characters and a state value in
   parts of 10,000. The field `truncated` says how much is missing, and the new
   argument `offset` of `get_contract_source` and `get_state` reads on. Numbers are

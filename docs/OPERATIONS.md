@@ -43,7 +43,7 @@ server that uses the `TOOL_SPECS` pattern; see the source for the
 
 ## Signing with a Hybrid Account
 
-On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. Supply an empty `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. The standard locked install includes hybrid signing support.
+On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. The account may be new: it needs only a balance, and its first transaction carries the keys. Supply an empty `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. The standard locked install includes hybrid signing support.
 
 For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLICY_VERSION` to the confirmed chain policy (`1` or `2`). A native credential generated for policy 2 carries its own marker. Keep the offline master and recovery material separate from the active signer.
 
