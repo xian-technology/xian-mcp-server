@@ -650,7 +650,6 @@ async def get_balance(address: str = "", token_contract: str = "currency") -> di
     try:
         async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
             balance = await xian.get_balance(address.strip(), contract=token_contract.strip())
-            balance = 0 if balance is None else balance
 
             return normalize_for_transport(
                 {
