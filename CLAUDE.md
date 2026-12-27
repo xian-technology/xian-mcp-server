@@ -36,10 +36,11 @@ Always confirm with the user:
 ### Chi (Transaction Fees)
 Chi are Xian's equivalent of "gas" on other blockchains. Key differences:
 - the fee split is on-chain, governance-adjustable state in the `rewards`
-  contract; the default split is **68% contract developer, 30% validators,
-  1% foundation, 1% permanently burned**
+  contract; the genesis split is **70% validators, 30% contract developers**,
+  nothing is burned
 - chi are paid in XIAN (the native currency token)
-- fixed and predictable costs unlike dynamic gas markets
+- the price is 500 chi per XIAN until the validators vote for another one, there
+  is no bidding
 
 When simulating transactions, the result includes chi usage estimates.
 
@@ -501,6 +502,7 @@ balances = Hash(default_value=0)
 
 @export
 def transfer(amount: decimal, to: str):
+    assert amount > 0, 'Amount must be positive'
     assert balances[ctx.caller] >= amount, 'Insufficient balance'
     balances[ctx.caller] -= amount
     balances[to] += amount
@@ -542,15 +544,15 @@ Optional features:
 ## Economic Model
 
 ### Developer Incentives
-- **68% of all chi** go to contract developers
+- **30% of all chi** go to contract developers
 - Developers earn automatically on every contract use
 - No applications or approval needed
 - First-class economic participants
 
 ### Supply Dynamics
 - Genesis supply: 111,111,111 XIAN
-- 1% of chi permanently burned each transaction
-- Deflationary pressure over time
-- 100% of chi redistributed (68% dev, 30% validators, 1% foundation, 1% burn)
+- No contract function creates XIAN
+- Fees go to validators (70%) and contract developers (30%). The validators can
+  vote for another split, also one that burns a part
 
 This unique model makes XIAN attractive for developers while maintaining network security through validator rewards.
