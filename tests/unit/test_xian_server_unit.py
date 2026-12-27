@@ -1599,11 +1599,11 @@ class TestIndexedReadTools:
 
             async def get_state_for_tx(self, tx_hash):
                 assert tx_hash == "tx-1"
-                return [{"key": "currency.balances:alice"}]
+                return [{"key": "currency.balances:alice", "value": "100"}]
 
             async def get_state_for_block(self, block_ref):
                 assert block_ref == "block-100"
-                return [{"key": "currency.balances:bob"}]
+                return [{"key": "currency.balances:bob", "value": "5"}]
 
         monkeypatch.setattr(xian_server, "XianAsync", FakeXianAsync)
 

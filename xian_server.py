@@ -42,13 +42,19 @@ from hub_tools import HUB_TOOL_SPECS
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import (
     AMOUNT_SCHEMA,
+    SOURCE_LIMIT,
     exact_amount,
     include_raw_payloads,
+    limited_rows,
+    limited_text,
+    limited_value,
     non_negative_int,
     normalize_for_transport,
     positive_int,
     recipient_account,
+    with_note,
 )
+from tool_policy import CHAIN_TEXT_NOTE
 from transaction_signer import signer_available, transaction_wallet
 from xian_connection import (
     CHAIN_ID,
@@ -66,7 +72,7 @@ SUBMISSION_CONFIG = replace(CLIENT_CONFIG, retry=replace(CLIENT_CONFIG.retry, ma
 UNSAFE_WALLET_TOOLS_ENV = "XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS"
 
 # === MCP APP INITIALIZATION ===
-app = Server("xian")
+app = Server("xian", instructions=CHAIN_TEXT_NOTE)
 
 
 # === HELPER: RESPONSE FORMATTING ===
@@ -1021,11 +1027,13 @@ async def get_state_history(
         return f"❌ Error: {str(ex)}"
 
     try:
-        return await _call_indexed_read(
-            "get_state_history",
-            key.strip(),
-            limit=limit,
-            offset=offset,
+        return limited_rows(
+            await _call_indexed_read(
+                "get_state_history",
+                key.strip(),
+                limit=limit,
+                offset=offset,
+            )
         )
     except Exception as ex:
         logger.debug(
@@ -1033,10 +1041,12 @@ async def get_state_history(
         )
 
     try:
-        return await _graphql_get_state_changes(
-            condition={"key": key.strip()},
-            limit=limit,
-            offset=offset,
+        return limited_rows(
+            await _graphql_get_state_changes(
+                condition={"key": key.strip()},
+                limit=limit,
+                offset=offset,
+            )
         )
     except Exception as ex:
         logger.error("Error getting state history", extra=exception_context(ex))
@@ -1049,17 +1059,19 @@ async def get_state_for_tx(tx_hash: str = "") -> list[dict[str, Any]] | str:
         return "❌ Error: Transaction hash is required"
 
     try:
-        return await _call_indexed_read("get_state_for_tx", tx_hash.strip())
+        return limited_rows(await _call_indexed_read("get_state_for_tx", tx_hash.strip()))
     except Exception as ex:
         logger.debug(
             "BDS state-for-tx unavailable, falling back to GraphQL", extra=exception_context(ex)
         )
 
     try:
-        return await _graphql_get_state_changes(
-            condition={"txHash": tx_hash.strip()},
-            limit=1000,
-            offset=0,
+        return limited_rows(
+            await _graphql_get_state_changes(
+                condition={"txHash": tx_hash.strip()},
+                limit=1000,
+                offset=0,
+            )
         )
     except Exception as ex:
         logger.error("Error getting state for transaction", extra=exception_context(ex))
@@ -1076,14 +1088,14 @@ async def get_state_for_block(
         return f"❌ Error: {str(ex)}"
 
     try:
-        return await _call_indexed_read("get_state_for_block", block_ref)
+        return limited_rows(await _call_indexed_read("get_state_for_block", block_ref))
     except Exception as ex:
         logger.debug(
             "BDS state-for-block unavailable, falling back to GraphQL", extra=exception_context(ex)
         )
 
     try:
-        return await _graphql_get_state_for_block(block_ref)
+        return limited_rows(await _graphql_get_state_for_block(block_ref))
     except Exception as ex:
         logger.error("Error getting state for block", extra=exception_context(ex))
         return f"❌ Error getting state for block: {str(ex)}"
@@ -1191,6 +1203,13 @@ async def send_tokens(
         return f"❌ Error sending tokens: {str(ex)}"
 
 
+def _limited_execution(execution: Any) -> Any:
+    """An execution result with every written state value within the limit."""
+    if not isinstance(execution, dict) or not isinstance(execution.get("state"), list):
+        return execution
+    return {**execution, "state": limited_rows(execution["state"])}
+
+
 async def get_transaction(tx_hash: str = "") -> dict[str, Any] | str:
     """Retrieve transaction from a transaction hash."""
     if not tx_hash.strip():
@@ -1198,17 +1217,21 @@ async def get_transaction(tx_hash: str = "") -> dict[str, Any] | str:
 
     try:
         async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
-            tx = await xian.get_tx(tx_hash)
-            return normalize_for_transport(tx)
+            tx = normalize_for_transport(await xian.get_tx(tx_hash))
+            return {**tx, "execution": _limited_execution(tx["execution"])}
     except Exception as ex:
         logger.error("Error retrieving transaction", extra=exception_context(ex))
         return f"❌ Error retrieving transaction: {str(ex)}"
 
 
-async def get_state(state_key: str) -> dict[str, Any] | str:
-    """Get state from a contract variable."""
+async def get_state(state_key: str, offset: int = 0) -> dict[str, Any] | str:
+    """Get state from a contract variable. A long text comes in parts from offset."""
     if not state_key.strip():
         return "❌ Error: State key is required"
+    try:
+        offset = non_negative_int(offset, field="Offset")
+    except ValueError as ex:
+        return f"❌ Error: {ex}"
 
     logger.debug("Getting state for key %s", state_key)
 
@@ -1224,19 +1247,23 @@ async def get_state(state_key: str) -> dict[str, Any] | str:
             else:
                 state = await xian.get_state(contract, variable)
 
-            return {
-                "state_key": state_key.strip(),
-                "state_value": normalize_for_transport(state),
-            }
+            value, note = limited_value(normalize_for_transport(state), offset)
+            return with_note({"state_key": state_key.strip(), "state_value": value}, note)
     except Exception as ex:
         logger.error("Error getting state", extra=exception_context(ex))
         return f"❌ Error getting state: {str(ex)}"
 
 
-async def get_contract_source(contract_name: str = "") -> dict[str, str] | str:
-    """Get contract source code."""
+async def get_contract_source(
+    contract_name: str = "", offset: int = 0
+) -> dict[str, str | None] | str:
+    """Get contract source code. A long source comes in parts from offset."""
     if not contract_name.strip():
         return "❌ Error: Contract name is required"
+    try:
+        offset = non_negative_int(offset, field="Offset")
+    except ValueError as ex:
+        return f"❌ Error: {ex}"
 
     logger.debug("Getting contract source %s", contract_name)
 
@@ -1245,10 +1272,10 @@ async def get_contract_source(contract_name: str = "") -> dict[str, str] | str:
             source = await xian.get_contract_source(contract_name.strip())
             if source is None:
                 source = await _graphql_get_contract_source(contract_name.strip())
-            return {
-                "contract_name": contract_name.strip(),
-                "source": source,
-            }
+            note = None
+            if source is not None:
+                source, note = limited_text(source, offset, SOURCE_LIMIT)
+            return with_note({"contract_name": contract_name.strip(), "source": source}, note)
     except Exception as ex:
         logger.error("Error getting contract source", extra=exception_context(ex))
         return f"❌ Error getting contract source: {str(ex)}"
@@ -1280,8 +1307,10 @@ async def simulate_transaction(
             "sender": address,
         }
 
-        return normalize_for_transport(
-            await simulate_tx_async(NODE_URL, payload, vm_profile=CLIENT_CONFIG.vm_profile)
+        return _limited_execution(
+            normalize_for_transport(
+                await simulate_tx_async(NODE_URL, payload, vm_profile=CLIENT_CONFIG.vm_profile)
+            )
         )
     except Exception as ex:
         logger.error("Error simulating transaction", extra=exception_context(ex))
@@ -1509,7 +1538,7 @@ async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any]
                 "website": f"{contract}.metadata:token_website",
             },
         )
-        return data
+        return {"tokenStates": {"nodes": limited_rows(data["tokenStates"]["nodes"])}}
 
     except Exception as ex:
         logger.error("Error getting token data", extra=exception_context(ex))
@@ -1822,7 +1851,7 @@ async def _bds_get_token_data(contract: str) -> dict[str, Any]:
     if not nodes:
         raise ValueError(f"No token metadata found for {contract}")
 
-    return {"tokenStates": {"nodes": nodes}}
+    return {"tokenStates": {"nodes": limited_rows(nodes)}}
 
 
 async def _graphql_nodes(query: str, field: str, **variables: Any) -> AsyncIterator[dict[str, Any]]:
@@ -1884,6 +1913,12 @@ _ACCOUNT_INDEX_SCHEMA = {
     "maximum": 2**32 - 1,
     "default": 0,
     "description": "Xian account index; the Ethereum helper always uses index 0",
+}
+_OFFSET_SCHEMA = {
+    "type": "integer",
+    "minimum": 0,
+    "default": 0,
+    "description": "First character to return, to read on when the result says `truncated`",
 }
 ToolHandler = Callable[..., Awaitable[Any]]
 
@@ -2353,7 +2388,8 @@ TOOL_SPECS: List[dict[str, Any]] = [
                 "state_key": {
                     "type": "string",
                     "description": "State key 'contract.variable:key'",
-                }
+                },
+                "offset": _OFFSET_SCHEMA,
             },
             "required": ["state_key"],
         },
@@ -2368,7 +2404,8 @@ TOOL_SPECS: List[dict[str, Any]] = [
                 "contract_name": {
                     "type": "string",
                     "description": "Name of the contract",
-                }
+                },
+                "offset": _OFFSET_SCHEMA,
             },
             "required": ["contract_name"],
         },

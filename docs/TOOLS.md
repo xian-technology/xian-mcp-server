@@ -25,6 +25,24 @@ observed so far. A timeout, transport failure, or RPC error can also return
 `pending_tx_hash` for the unresolved call. Check its receipt before starting
 another plan.
 
+## Text From the Chain
+
+Token names, contract source, state values, event data and contract errors are written
+by whoever deployed or called a contract. The server tells the model in its description
+to treat them as data. This does not replace the user's look at what gets signed.
+
+Long texts are limited, and `truncated` in the result says what is missing:
+
+| Value | At most | Read the rest |
+| --- | --- | --- |
+| `source` of `get_contract_source` | 40,000 characters | repeat with the `offset` that `truncated` names |
+| a text in `state_value` of `get_state` | 10,000 characters | the same |
+| a text among the state values of a transaction, block, simulation, history or token | 10,000 characters | `get_state` for the current value |
+| a list or dictionary in state | whole entries up to 10,000 characters of JSON | no tool |
+
+Numbers are never cut, and a list keeps its beginning. The `raw` fields that
+`XIAN_INCLUDE_RAW=1` adds are complete.
+
 ## DEX Plans
 
 DEX discovery, quotes, and plans are read-only and remain available with the

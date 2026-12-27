@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Mapping
@@ -16,6 +17,10 @@ from xian_runtime_types.time import Datetime, Timedelta
 AMOUNT_SCHEMA = {"type": ["string", "integer"]}
 # Larger integers lose precision in JavaScript clients and cross as {"__big_int__": text}.
 MAX_SAFE_JSON_INTEGER = (1 << 53) - 1
+# Characters of contract source and of one state value in a result. The network allows
+# 128 KiB for each. No number is cut: the longest one has 8192 digits.
+SOURCE_LIMIT = 40_000
+VALUE_LIMIT = 10_000
 
 
 def _parse_int(value: Any, *, field: str) -> int:
@@ -66,6 +71,65 @@ def recipient_account(value: str) -> str:
         "address, or a con_ contract. For a registered name, first simulate "
         "con_nameservice.resolve(name) and confirm the address with the user"
     )
+
+
+def limited_text(
+    text: str, offset: int, limit: int, read_on: str = "Read on with offset={end}."
+) -> tuple[str, str | None]:
+    """The part of a text that starts at offset, and a note unless that is all of it."""
+    part = text[offset : offset + limit]
+    if part == text:
+        return text, None
+    end = offset + len(part)
+    note = f"Characters {offset} to {end} of {len(text)}."
+    return part, f"{note} {read_on.format(end=end)}" if end < len(text) else note
+
+
+def limited_value(value: Any, offset: int = 0, **read_on: str) -> tuple[Any, str | None]:
+    """A state value within the limit. Lists and dictionaries lose whole entries, so
+    every number stays complete and the result stays valid JSON.
+    """
+    if isinstance(value, str):
+        return limited_text(value, offset, VALUE_LIMIT, **read_on)
+    size = len(json.dumps(value, ensure_ascii=False))
+    if size <= VALUE_LIMIT:
+        return value, None
+    shown = _entries_that_fit(value)
+    note = f"{len(shown)} of {len(value)} entries. The whole value has {size} characters"
+    return shown, f"{note}, a result shows at most {VALUE_LIMIT}."
+
+
+def _entries_that_fit(value: list | dict) -> list | dict:
+    room = VALUE_LIMIT
+    if isinstance(value, dict):
+        shown = {}
+        for key, item in value.items():
+            size = len(json.dumps({key: item}, ensure_ascii=False))
+            if size <= room:
+                shown[key] = item
+                room -= size
+        return shown
+    # A list keeps its beginning, so that every shown entry keeps its index.
+    for count, item in enumerate(value):
+        room -= len(json.dumps(item, ensure_ascii=False))
+        if room < 0:
+            return value[:count]
+    return value
+
+
+def limited_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """State entries, each with its value within the limit."""
+    limited = []
+    for row in rows:
+        value, note = limited_value(
+            row["value"], read_on="get_state returns the current value in parts."
+        )
+        limited.append(with_note({**row, "value": value}, note))
+    return limited
+
+
+def with_note(result: dict[str, Any], note: str | None) -> dict[str, Any]:
+    return {**result, "truncated": note} if note else result
 
 
 def include_raw_payloads() -> bool:

@@ -18,6 +18,15 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
   dialog showed only the `plan_id` before. A difference from the plan is refused
   before anything is signed.
 
+### Changed
+
+- Contract source comes in parts of at most 40,000 characters and a state value in
+  parts of 10,000. The field `truncated` says how much is missing, and the new
+  argument `offset` of `get_contract_source` and `get_state` reads on. Numbers are
+  never cut.
+- The server's description tells the model that text from the chain is data written
+  by strangers, not instructions.
+
 ### Fixed
 
 - The DEX plans refuse a slippage of 100 percent, as `buy_on_dex` and `sell_on_dex`

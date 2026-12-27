@@ -42,6 +42,7 @@ from fastapi.responses import JSONResponse
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import normalize_for_transport
 from tool_policy import (
+    CHAIN_TEXT_NOTE,
     UNSAFE_WALLET_TOOLS_ENV,
     tool_is_available,
     unsafe_tool_disabled_message,
@@ -201,6 +202,7 @@ def create_app(
     app = FastAPI(
         title="MCP HTTP Bridge",
         summary="REST API bridge for MCP tool servers.",
+        description=CHAIN_TEXT_NOTE,
         version="1.0.0",
     )
 
