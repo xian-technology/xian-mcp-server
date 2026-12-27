@@ -1601,6 +1601,39 @@ class TestIndexedReadTools:
         assert state_for_block[0]["key"] == "currency.balances:bob"
 
     @pytest.mark.asyncio
+    async def test_list_blocks_reads_at_most_one_page_without_an_index(self, monkeypatch):
+        requested = []
+
+        async def rpc(method, params=None):
+            if method == "status":
+                return {"result": {"sync_info": {"latest_block_height": "5000000"}}}
+            requested.append(int(params["limit"]))
+            first = int(params["after_height"]) + 1
+            blocks = [
+                {
+                    "block": {"header": {"height": str(h), "time": "t"}, "data": {"txs": []}},
+                    "block_id": {"hash": "AB"},
+                    "block_results": {
+                        "height": str(h),
+                        "app_hash": b64encode(bytes(32)).decode(),
+                    },
+                }
+                for h in range(first, first + requested[-1])
+            ]
+            if sum(requested) > 1000:
+                raise AssertionError("reads the whole chain")
+            return {"result": {"blocks": blocks}}
+
+        monkeypatch.setattr(
+            xian_server, "_call_indexed_read", AsyncMock(side_effect=AbciError("no index"))
+        )
+        monkeypatch.setattr(xian_server, "_fetch_rpc_json", rpc)
+
+        blocks = await list_blocks(limit=4_000_000)
+
+        assert [blocks[0]["height"], blocks[-1]["height"], len(blocks)] == [5000000, 4999001, 1000]
+
+    @pytest.mark.asyncio
     async def test_indexed_read_tools_validate_inputs(self):
         assert await get_developer_rewards("") == "❌ Error: Recipient key is required"
         assert await list_blocks(limit=0) == "❌ Error: Limit must be positive"

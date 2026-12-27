@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- `list_blocks` returns at most 1000 blocks from a node without an index, as from
+  one with an index. A very large `limit` read the whole chain block by block.
 - `send_tokens` and the DEX plans refuse a recipient that is not an account. Before,
   "send 5 XIAN to alice" paid the text `alice`, which nobody controls, instead of the
   account behind that registered name.

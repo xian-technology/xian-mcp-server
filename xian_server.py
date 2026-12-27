@@ -209,7 +209,8 @@ async def _list_rpc_blocks(limit: int, offset: int) -> list[dict[str, Any]]:
     sync_info = status["result"]["sync_info"]
     end = int(sync_info["latest_block_height"]) - offset
     earliest = max(1, int(sync_info.get("earliest_block_height") or 1))
-    first = max(earliest, end - limit + 1)
+    # An indexed node also answers with at most 1000 blocks; the caller asks for the next page.
+    first = max(earliest, end - min(limit, 1000) + 1)
     rows = []
     # Malachite publishes up to four consecutive blocks per page, oldest first.
     for height in range(first, end + 1, 4):
