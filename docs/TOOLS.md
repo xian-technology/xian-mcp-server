@@ -42,6 +42,7 @@ calls by default, then submits its required approvals and exact router call.
 If submission fails after the SDK returns any transaction results, the error
 includes those results in `transactions` in submission order. Use their
 receipts or transaction hashes to check which calls took effect.
+The slippage of a plan must be below 10000 basis points (100 percent).
 Plans expire after five minutes by default, may be evicted at the registry
 bound, and do not survive a server restart; create a fresh plan in those cases.
 

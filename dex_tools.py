@@ -92,10 +92,15 @@ def _wire_amount(value: ContractingDecimal) -> dict[str, str]:
     return {"__fixed__": canonical_fixed(value)}
 
 
+def _check_slippage(percent: Decimal) -> None:
+    """At 100 percent a trade could return nothing."""
+    if not 0 <= percent < 100:
+        raise ValueError("Slippage must be at least 0 and below 100 percent")
+
+
 def _slippage_bps(value: Any) -> int:
     parsed = non_negative_int(value, field="Slippage bps")
-    if parsed > 10_000:
-        raise ValueError("Slippage bps must not exceed 10000")
+    _check_slippage(Decimal(parsed) / 100)
     return parsed
 
 
@@ -740,9 +745,6 @@ async def _pair_for_tokens(token_a: str, token_b: str) -> dict[str, Any] | None:
     return None if pair_id is None else await _pair_record(pair_id)
 
 
-HELPER_SLIPPAGE_LIMIT = Decimal(100)
-
-
 async def helper_trade_bounds(
     *,
     side: str,
@@ -758,8 +760,7 @@ async def helper_trade_bounds(
     quoted input plus slippage, rounded up); ``sell`` signs ``min_out`` (the
     quoted output minus slippage, rounded down). Both bounds must stay positive.
     """
-    if not 0 <= slippage_percent < HELPER_SLIPPAGE_LIMIT:
-        raise ValueError("Slippage must be at least 0 and below 100 percent")
+    _check_slippage(slippage_percent)
     pair_id = await _pair_id_for_tokens(sell_token, buy_token)
     if pair_id is None:
         raise ValueError(f"No DEX pair exists for {sell_token} and {buy_token}")

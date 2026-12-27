@@ -482,6 +482,37 @@ async def test_submit_compares_amounts_by_value(plannable):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("slippage_bps", [10_000, 10_001])
+@pytest.mark.parametrize(
+    "planner,amounts",
+    [
+        (dex_tools.dex_plan_swap, {"token_in": "token_a", "token_out": "token_b", "amount": 10}),
+        (
+            dex_tools.dex_plan_add_liquidity,
+            {
+                "token_a": "token_a",
+                "token_b": "token_b",
+                "amount_a_desired": 10,
+                "amount_b_desired": 10,
+            },
+        ),
+        (
+            dex_tools.dex_plan_remove_liquidity,
+            {"token_a": "token_a", "token_b": "token_b", "liquidity": 10},
+        ),
+    ],
+)
+async def test_plans_refuse_a_slippage_that_guarantees_nothing(
+    plannable, planner, amounts, slippage_bps
+):
+    result = await planner(
+        account=TEST_ADDRESS, recipient=TEST_ADDRESS, slippage_bps=slippage_bps, **amounts
+    )
+    assert result["ok"] is False
+    assert "Slippage must be at least 0 and below 100 percent" in result["error"]
+
+
+@pytest.mark.asyncio
 async def test_submit_swap_simulates_and_submits_whitelisted_plan(monkeypatch):
     sent: list[tuple[str, str, dict[str, Any]]] = []
 

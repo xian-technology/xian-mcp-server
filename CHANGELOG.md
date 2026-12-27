@@ -20,6 +20,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- The DEX plans refuse a slippage of 100 percent, as `buy_on_dex` and `sell_on_dex`
+  do. Such a trade could return nothing.
 - `list_blocks` returns at most 1000 blocks from a node without an index, as from
   one with an index. A very large `limit` read the whole chain block by block.
 - `send_tokens` and the DEX plans refuse a recipient that is not an account. Before,
