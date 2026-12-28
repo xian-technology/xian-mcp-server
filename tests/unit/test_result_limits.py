@@ -78,6 +78,13 @@ async def test_a_long_text_can_be_read_in_parts(monkeypatch, tool, arguments, an
 
 
 @pytest.mark.asyncio
+async def test_an_assistant_sees_how_to_read_on():
+    tools = {tool.name: tool.inputSchema["properties"] for tool in await xian_server.list_tools()}
+    for name in ("get_state", "get_contract_source"):
+        assert "truncated" in tools[name]["offset"]["description"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("offset", [-1, "x"])
 async def test_an_offset_must_be_a_position(monkeypatch, offset):
     _node(monkeypatch, get_state=TEXT, get_contract_source=SOURCE)
