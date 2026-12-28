@@ -31,7 +31,7 @@ from serialization import (
     positive_int,
     recipient_account,
 )
-from transaction_signer import signer_available, transaction_wallet
+from transaction_signer import SIGNING_KEY_SCHEMA, signer_available, transaction_wallet
 from xian_connection import (
     CHAIN_ID,
     CLIENT_CONFIG,
@@ -1503,7 +1503,7 @@ def _submit_spec(handler: Any, planner: str) -> dict[str, Any]:
         "schema": {
             "type": "object",
             "properties": {
-                "private_key": {"type": "string"},
+                "private_key": SIGNING_KEY_SCHEMA,
                 "plan_id": _PLAN_ID_SCHEMA,
                 **{
                     name: {"type": "string"} if name in _CONFIRMED_TEXT else AMOUNT_SCHEMA
@@ -1511,7 +1511,7 @@ def _submit_spec(handler: Any, planner: str) -> dict[str, Any]:
                 },
                 "simulate": {"type": "boolean", "default": True},
             },
-            "required": ["private_key", "plan_id", *confirmed],
+            "required": ["plan_id", *confirmed],
         },
         "unsafe": True,
         "handler": handler,

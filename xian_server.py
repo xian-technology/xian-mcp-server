@@ -56,7 +56,7 @@ from serialization import (
     with_note,
 )
 from tool_policy import CHAIN_TEXT_NOTE
-from transaction_signer import signer_available, transaction_wallet
+from transaction_signer import SIGNING_KEY_SCHEMA, signer_available, transaction_wallet
 from xian_connection import (
     CHAIN_ID,
     CLIENT_CONFIG,
@@ -2314,10 +2314,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
         "schema": {
             "type": "object",
             "properties": {
-                "private_key": {
-                    "type": "string",
-                    "description": "Private key of the sender",
-                },
+                "private_key": SIGNING_KEY_SCHEMA,
                 "contract": {"type": "string", "description": "Contract name to call"},
                 "function": {
                     "type": "string",
@@ -2329,7 +2326,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
                     "default": {},
                 },
             },
-            "required": ["private_key", "contract", "function"],
+            "required": ["contract", "function"],
         },
         "unsafe": True,
         "handler": send_transaction,
@@ -2340,10 +2337,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
         "schema": {
             "type": "object",
             "properties": {
-                "private_key": {
-                    "type": "string",
-                    "description": "Private key of the sender",
-                },
+                "private_key": SIGNING_KEY_SCHEMA,
                 "to_address": {
                     "type": "string",
                     "description": "Recipient address (64 hex) or con_ contract, not a name",
@@ -2358,7 +2352,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
                     "description": "Exact token amount as a decimal string or integer",
                 },
             },
-            "required": ["private_key", "to_address", "amount"],
+            "required": ["to_address", "amount"],
         },
         "unsafe": True,
         "handler": send_tokens,
@@ -2469,10 +2463,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
         "schema": {
             "type": "object",
             "properties": {
-                "private_key": {
-                    "type": "string",
-                    "description": "Private key for signing. Omit for a configured active backup.",
-                },
+                "private_key": SIGNING_KEY_SCHEMA,
                 "buy_token": {"type": "string", "description": "Token contract to buy"},
                 "sell_token": {
                     "type": "string",
@@ -2514,10 +2505,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
         "schema": {
             "type": "object",
             "properties": {
-                "private_key": {
-                    "type": "string",
-                    "description": "Private key for signing. Omit for a configured active backup.",
-                },
+                "private_key": SIGNING_KEY_SCHEMA,
                 "sell_token": {
                     "type": "string",
                     "description": "Token contract to sell",

@@ -1024,7 +1024,6 @@ def test_http_catalog_exposes_read_planners_and_gates_submitters(monkeypatch):
         tool["parameters"] for tool in enabled.json() if tool["name"] == "dex_submit_swap"
     )
     assert submit_schema["required"] == [
-        "private_key",
         "plan_id",
         "recipient",
         "token_in",

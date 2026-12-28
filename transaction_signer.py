@@ -2,6 +2,11 @@
 
 import os
 
+SIGNING_KEY_SCHEMA = {
+    "type": "string",
+    "description": "Private key for signing. Omit for a configured active backup.",
+}
+
 
 def signer_available(private_key: str) -> bool:
     return bool(private_key.strip() or os.environ.get("XIAN_ACTIVE_BACKUP_FILE"))

@@ -35,6 +35,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
   `create_hd_wallet_from_mnemonic` refuse to make an address on a strict network. It
   could receive there, but nobody could ever send anything from it. The tools need a
   reachable node for that.
+- `send_tokens`, `send_transaction` and the three `dex_submit_*` tools no longer
+  list `private_key` as required. A server with an active backup signs without it,
+  but assistants were told to ask for a key.
 - The DEX plans refuse a slippage of 100 percent, as `buy_on_dex` and `sell_on_dex`
   do. Such a trade could return nothing.
 - `list_blocks` returns at most 1000 blocks from a node without an index, as from

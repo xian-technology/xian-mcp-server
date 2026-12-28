@@ -142,3 +142,21 @@ async def test_dex_helper_quotes_and_submits_with_configured_signer(custody, mon
     assert json.loads(result[0].text)["tx_hash"] == "trade"
     tool = next(tool for tool in await xian_server.list_tools() if tool.name == name)
     assert "private_key" not in tool.inputSchema["required"]
+
+
+async def test_no_signing_tool_demands_a_key_that_the_server_may_already_have(monkeypatch):
+    monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+    tools = {tool.name: tool.inputSchema for tool in await xian_server.list_tools()}
+
+    signing = {
+        "send_transaction",
+        "send_tokens",
+        "buy_on_dex",
+        "sell_on_dex",
+        "dex_submit_swap",
+        "dex_submit_add_liquidity",
+        "dex_submit_remove_liquidity",
+    }
+    for name in signing:
+        assert "private_key" not in tools[name]["required"], name
+        assert "active backup" in tools[name]["properties"]["private_key"]["description"], name
