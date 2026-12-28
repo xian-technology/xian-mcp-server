@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-28
+
 ### Breaking
 
 - **Local and public mode** replace `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS`. Set
