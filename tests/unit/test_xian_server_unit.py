@@ -28,6 +28,7 @@ from tests.shared import (
     TEST_RECEIVER_PUBLIC_KEY,
     TEST_SENDER_PRIVATE_KEY,
     TEST_SENDER_PUBLIC_KEY,
+    use_network_with_policy,
 )
 from xian_server import (
     buy_on_dex,
@@ -166,6 +167,10 @@ class TokenContractPage:
 
 
 class TestWalletCreation:
+    @pytest.fixture(autouse=True)
+    def ordinary_network(self, monkeypatch):
+        use_network_with_policy(monkeypatch, None)
+
     @pytest.mark.asyncio
     async def test_create_wallet(self):
         result = await create_wallet()

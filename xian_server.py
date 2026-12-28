@@ -31,6 +31,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
 from xian_py.exception import AbciError
+from xian_py.hybrid import committed_policy_version
 from xian_py.models import IndexedBlock, TransactionSubmission
 from xian_py.transaction import abci_query_async, simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
@@ -565,11 +566,24 @@ async def _graphql_get_developer_rewards(recipient_key: str) -> dict[str, Any]:
 
 
 # === CORE TOOLS (kept compatible with existing tests) ===
+async def _require_ed25519_network() -> None:
+    """On a strict network an Ed25519 address can receive, but nobody can move it from there."""
+    async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
+        policy = await xian.get_state("_accounts", "policy")
+    if policy is not None and committed_policy_version(policy) == 2:
+        raise ValueError(
+            "This tool makes an Ed25519 key, and an account with one can't send anything on "
+            "this network. Create or restore the account in a Xian wallet. This server signs "
+            "with the active backup file of an account: set XIAN_ACTIVE_BACKUP_FILE."
+        )
+
+
 async def create_wallet() -> dict[str, str] | str:
     """Create a new XIAN wallet with a random seed."""
     logger.debug("Creating new wallet")
 
     try:
+        await _require_ed25519_network()
         wallet = Wallet()
         return {
             "public_key": wallet.public_key,
@@ -588,6 +602,7 @@ async def create_wallet_from_private_key(private_key: str = "") -> dict[str, str
     logger.debug("Creating wallet from private key")
 
     try:
+        await _require_ed25519_network()
         wallet = Wallet(private_key.strip())
         return {
             "public_key": wallet.public_key,
@@ -617,6 +632,7 @@ async def create_hd_wallet(account_index: int = 0) -> dict[str, str | int] | str
     logger.debug("Creating new HD wallet")
 
     try:
+        await _require_ed25519_network()
         return _hd_wallet_result(HDWallet(), account_index)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))
@@ -634,6 +650,7 @@ async def create_hd_wallet_from_mnemonic(
     logger.debug("Creating HD wallet from mnemonic")
 
     try:
+        await _require_ed25519_network()
         return _hd_wallet_result(HDWallet(mnemonic), account_index)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))

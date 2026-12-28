@@ -88,10 +88,14 @@ retried. Wide cursors are returned as decimal strings.
 ## Mnemonic Wallets
 
 `create_hd_wallet(account_index=0)` and
-`create_hd_wallet_from_mnemonic(mnemonic, account_index=0)` use the same indexed
-Xian mnemonic derivation as the browser/mobile wallets and Python's
-`Wallet.from_mnemonic`. The optional integer index ranges from 0 through
-4294967295. Save the phrase and selected index to restore the same address.
+`create_hd_wallet_from_mnemonic(mnemonic, account_index=0)` derive the Ed25519
+account that Python's `Wallet.from_mnemonic` and the Xian wallets use on a network
+that accepts Ed25519 keys. On a strict network, the same phrase has another address
+in the wallets, and an Ed25519 address could receive but never send. All four
+wallet tools therefore ask the node first and refuse there. Create the account in a
+Xian wallet and give the server its active backup file (`XIAN_ACTIVE_BACKUP_FILE`).
+
+The optional integer index ranges from 0 through 4294967295. Save the phrase and selected index to restore the same address.
 Results include numeric `account_index`, the normalized phrase, and Xian and
 Ethereum keys. The Ethereum helper keeps its default account 0, identified by
 numeric `ethereum_account_index: 0` in the result. These tools remain

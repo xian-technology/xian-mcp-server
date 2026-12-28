@@ -25,3 +25,23 @@ TEST_TOKEN_SYMBOL = "XIAN"
 TEST_TOKEN_CONTRACT = "currency"
 TEST_DEX_TOKEN = "con_test_token"
 TEST_DEX_BASE = "currency"
+
+
+def use_network_with_policy(monkeypatch, policy: dict | None) -> None:
+    """Let the wallet tools find a network with this account policy, or an ordinary one."""
+
+    class Client:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get_state(self, *key):
+            assert key == ("_accounts", "policy")
+            return policy
+
+    monkeypatch.setattr("xian_server.XianAsync", Client)

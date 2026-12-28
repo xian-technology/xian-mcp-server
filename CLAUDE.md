@@ -73,6 +73,11 @@ In XIAN, these terms are often used interchangeably:
 
 ### Wallet Management
 
+The four wallet tools make Ed25519 keys and ask the node first. On a strict network
+(version 2 of `_accounts.policy`) they refuse, because such an address can receive but never
+send. The user makes the account in a Xian wallet instead, and this server signs with its
+active backup file (`XIAN_ACTIVE_BACKUP_FILE`).
+
 #### create_wallet()
 Creates a new wallet with random Ed25519 keypair.
 - No parameters required
@@ -89,8 +94,8 @@ Restores wallet from existing private key.
 Creates new HD (Hierarchical Deterministic) wallet with BIP39 mnemonic.
 - Generates a 24-word recovery phrase with current xian-tech-py defaults
 - Selects an integer account index from 0 through 4294967295
-- Derives the XIAN account using the same indexed scheme as browser/mobile
-  wallets and `Wallet.from_mnemonic`; the Ethereum helper keeps account 0
+- Derives the XIAN account as `Wallet.from_mnemonic` and the Xian wallets do for a
+  network that accepts Ed25519 keys; the Ethereum helper keeps account 0
 - Returns: `mnemonic`, numeric `account_index`, numeric `ethereum_account_index`
   (always 0), XIAN keys, ETH keys
 - **User must save mnemonic securely offline**
@@ -100,8 +105,8 @@ Restores an HD wallet from a valid BIP39 mnemonic phrase.
 - Use for wallet recovery
 - Validates and normalizes mnemonic case and whitespace
 - Use the original account index to restore the same wallet; the default is 0
-- Uses the same indexed XIAN derivation as `create_hd_wallet`, browser/mobile
-  wallets, and the Python SDK; there is no XIAN derivation-path parameter
+- Uses the same indexed XIAN derivation as `create_hd_wallet`; there is no XIAN
+  derivation-path parameter
 
 ### Balance and Transaction Operations
 

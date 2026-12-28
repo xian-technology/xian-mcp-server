@@ -2,11 +2,45 @@ import pytest
 from xian_py import Wallet
 from xian_py.wallet import HDWallet
 
-from xian_server import TOOL_SPECS, create_hd_wallet, create_hd_wallet_from_mnemonic
+from tests.shared import use_network_with_policy
+from xian_server import (
+    TOOL_SPECS,
+    create_hd_wallet,
+    create_hd_wallet_from_mnemonic,
+    create_wallet,
+    create_wallet_from_private_key,
+)
 
 MNEMONIC = (
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 )
+
+
+@pytest.fixture(autouse=True)
+def ordinary_network(monkeypatch):
+    use_network_with_policy(monkeypatch, None)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        create_wallet,
+        create_hd_wallet,
+        lambda: create_wallet_from_private_key("11" * 32),
+        lambda: create_hd_wallet_from_mnemonic(MNEMONIC),
+    ],
+)
+async def test_no_ed25519_address_for_a_network_where_it_could_not_spend(monkeypatch, make):
+    use_network_with_policy(
+        monkeypatch, {"version": 1, "transition_chi": 1, "enrollment_open": True}
+    )
+    assert isinstance(await make(), dict)
+
+    use_network_with_policy(monkeypatch, {"version": 2, "transition_chi": 4096})
+    refusal = await make()
+
+    assert isinstance(refusal, str)
+    assert "can't send anything" in refusal and "XIAN_ACTIVE_BACKUP_FILE" in refusal
 
 
 @pytest.mark.parametrize(
