@@ -79,7 +79,7 @@ def test_http_tool_failure_has_correlation_without_private_arguments(monkeypatch
     import http_server
 
     monkeypatch.delenv("XIAN_MCP_HTTP_TOKEN", raising=False)
-    monkeypatch.delenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", raising=False)
+    monkeypatch.setenv("XIAN_MCP_MODE", "public")
 
     async def fail(private_key):
         raise ValueError(private_key)

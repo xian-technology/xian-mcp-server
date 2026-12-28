@@ -6,8 +6,8 @@ This server provides tools for interacting with the XIAN blockchain:
 wallet management, token operations, smart contract interactions, DEX
 trading helpers, and cryptographic operations.
 
-SECURITY WARNING: This server handles private keys and should only be used locally.
-Never expose this server to the internet or use it with production wallets.
+SECURITY WARNING: In local mode this server handles private keys. Use it on your own
+computer only, and never expose it to the internet or use it with production wallets.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
+import sys
 from base64 import b64decode
 from collections import defaultdict
 from collections.abc import AsyncIterator
@@ -31,7 +31,6 @@ from mcp.types import CallToolResult, TextContent, Tool
 from xian_py import Wallet, XianAsync
 from xian_py.crypto import decrypt_as_receiver, encrypt
 from xian_py.exception import AbciError
-from xian_py.hybrid import committed_policy_version
 from xian_py.models import IndexedBlock, TransactionSubmission
 from xian_py.transaction import abci_query_async, simulate_tx_async
 from xian_py.wallet import HDWallet, verify_msg
@@ -55,8 +54,20 @@ from serialization import (
     recipient_account,
     with_note,
 )
-from tool_policy import CHAIN_TEXT_NOTE
-from transaction_signer import SIGNING_KEY_SCHEMA, signer_available, transaction_wallet
+from tool_policy import (
+    CHAIN_TEXT_NOTE,
+    server_mode,
+    tool_is_available,
+    tool_unavailable_message,
+)
+from transaction_signer import (
+    SIGNING_KEY_SCHEMA,
+    account_of_key,
+    account_of_phrase,
+    secret_of,
+    signer_available,
+    transaction_wallet,
+)
 from xian_connection import (
     CHAIN_ID,
     CLIENT_CONFIG,
@@ -68,9 +79,6 @@ from xian_connection import (
 
 logger = logging.getLogger("xian-server")
 SUBMISSION_CONFIG = replace(CLIENT_CONFIG, retry=replace(CLIENT_CONFIG.retry, max_attempts=1))
-
-# Configuration
-UNSAFE_WALLET_TOOLS_ENV = "XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS"
 
 # === MCP APP INITIALIZATION ===
 app = Server("xian", instructions=CHAIN_TEXT_NOTE)
@@ -94,11 +102,6 @@ def format_error_response(error_msg: str) -> CallToolResult:
     return CallToolResult(
         content=[TextContent(type="text", text=f"Error: {error_msg}")], isError=True
     )
-
-
-def _unsafe_wallet_tools_enabled() -> bool:
-    value = os.environ.get(UNSAFE_WALLET_TOOLS_ENV, "")
-    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _normalize_block_ref(block_ref: str | int | None) -> str | int:
@@ -566,64 +569,54 @@ async def _graphql_get_developer_rewards(recipient_key: str) -> dict[str, Any]:
 
 
 # === CORE TOOLS (kept compatible with existing tests) ===
-async def _require_ed25519_network() -> None:
-    """On a strict network an Ed25519 address can receive, but nobody can move it from there."""
-    async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
-        policy = await xian.get_state("_accounts", "policy")
-    if policy is not None and committed_policy_version(policy) == 2:
-        raise ValueError(
-            "This tool makes an Ed25519 key, and an account with one can't send anything on "
-            "this network. Create or restore the account in a Xian wallet. This server signs "
-            "with the active backup file of an account: set XIAN_ACTIVE_BACKUP_FILE."
-        )
-
-
-async def create_wallet() -> dict[str, str] | str:
-    """Create a new XIAN wallet with a random seed."""
+async def create_wallet() -> dict[str, Any] | str:
+    """Create a new account with a random secret."""
     logger.debug("Creating new wallet")
 
     try:
-        await _require_ed25519_network()
-        wallet = Wallet()
-        return {
-            "public_key": wallet.public_key,
-            "private_key": wallet.private_key,
-        }
+        phrase = HDWallet().mnemonic_str
+        wallet, note = await account_of_phrase(phrase, 0, restored=False)
+        account = {"public_key": wallet.public_key, "private_key": secret_of(wallet)}
+        return {**account, "mnemonic": phrase, "account_index": 0, **_noted(note)}
     except Exception as ex:
         logger.error("Error creating wallet", extra=exception_context(ex))
         return f"❌ Error creating wallet: {str(ex)}"
 
 
 async def create_wallet_from_private_key(private_key: str = "") -> dict[str, str] | str:
-    """Create a wallet from an existing private key."""
+    """Open the account of an existing private key."""
     if not private_key.strip():
         return "❌ Error: Private key is required"
 
     logger.debug("Creating wallet from private key")
 
     try:
-        await _require_ed25519_network()
-        wallet = Wallet(private_key.strip())
-        return {
-            "public_key": wallet.public_key,
-            "private_key": wallet.private_key,
-        }
+        wallet = await account_of_key(private_key)
+        return {"public_key": wallet.public_key, "private_key": secret_of(wallet)}
     except Exception as ex:
         logger.error("Error creating wallet from private key", extra=exception_context(ex))
         return f"❌ Error creating wallet from private key: {str(ex)}"
 
 
-def _hd_wallet_result(hd_wallet: HDWallet, account_index: int) -> dict[str, str | int]:
-    xian_wallet = Wallet.from_mnemonic(hd_wallet.mnemonic_str, account_index=account_index)
+def _noted(note: str | None) -> dict[str, str]:
+    return {"note": note} if note else {}
+
+
+async def _hd_wallet_result(
+    hd_wallet: HDWallet, account_index: int, *, restored: bool
+) -> dict[str, str | int]:
+    phrase = hd_wallet.mnemonic_str
+    wallet, note = await account_of_phrase(phrase, account_index, restored=restored)
     eth_wallet = hd_wallet.get_ethereum_wallet()
     return {
-        "mnemonic": hd_wallet.mnemonic_str,
+        "mnemonic": phrase,
         "account_index": account_index,
         "ethereum_account_index": 0,
-        "xian_public_key": xian_wallet.public_key,
-        "xian_private_key": xian_wallet.private_key,
+        "xian_public_key": wallet.public_key,
+        "xian_private_key": secret_of(wallet),
         "eth_public_key": eth_wallet.address,
         "eth_private_key": eth_wallet.private_key,
+        **_noted(note),
     }
 
 
@@ -632,8 +625,7 @@ async def create_hd_wallet(account_index: int = 0) -> dict[str, str | int] | str
     logger.debug("Creating new HD wallet")
 
     try:
-        await _require_ed25519_network()
-        return _hd_wallet_result(HDWallet(), account_index)
+        return await _hd_wallet_result(HDWallet(), account_index, restored=False)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))
         return f"❌ Error creating HD wallet: {str(ex)}"
@@ -650,8 +642,7 @@ async def create_hd_wallet_from_mnemonic(
     logger.debug("Creating HD wallet from mnemonic")
 
     try:
-        await _require_ed25519_network()
-        return _hd_wallet_result(HDWallet(mnemonic), account_index)
+        return await _hd_wallet_result(HDWallet(mnemonic), account_index, restored=True)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))
         return f"❌ Error creating HD wallet: {str(ex)}"
@@ -1178,7 +1169,7 @@ async def send_transaction(
         kwargs = {}
 
     try:
-        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
+        wallet = await transaction_wallet(private_key, CHAIN_ID)
         return await _submit_transaction(wallet, contract, function, kwargs)
     except Exception as ex:
         logger.error("Error sending transaction", extra=exception_context(ex))
@@ -1207,7 +1198,7 @@ async def send_tokens(
     logger.debug("Sending %s %s tokens to %s", amount, token_contract, to_address)
 
     try:
-        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
+        wallet = await transaction_wallet(private_key, CHAIN_ID)
         async with XianAsync(
             NODE_URL, wallet=wallet, chain_id=CHAIN_ID, config=SUBMISSION_CONFIG
         ) as xian:
@@ -1355,7 +1346,7 @@ async def sign_message(private_key: str = "", message: str = "") -> dict[str, st
     logger.debug("Signing message")
 
     try:
-        wallet = Wallet(private_key.strip())
+        wallet = await account_of_key(private_key)
         signature = wallet.sign_msg(_message_payload(wallet.public_key, message))
 
         return {
@@ -1401,7 +1392,9 @@ async def encrypt_message(
     logger.debug("Encrypting message")
 
     try:
-        sender_wallet = Wallet(sender_private_key.strip())
+        sender_wallet = await account_of_key(sender_private_key)
+        if not isinstance(sender_wallet, Wallet):
+            raise ValueError("this kind of account can't encrypt messages")
 
         encrypted = encrypt(
             sender_private_key.strip(),
@@ -1590,7 +1583,7 @@ async def _helper_trade(
     try:
         amount_value = exact_amount(amount, field="Amount", positive=True)
         slippage_value = exact_amount(slippage, field="Slippage")
-        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
+        wallet = await transaction_wallet(private_key, CHAIN_ID)
         bounds = await dex_tools.helper_trade_bounds(
             side=side,
             sell_token=sell_token,
@@ -1948,9 +1941,12 @@ SUBMISSION_NOTE = (
 TOOL_SPECS: List[dict[str, Any]] = [
     {
         "name": "create_wallet",
-        "description": "Create a new random XIAN wallet with public/private key pair",
+        "description": (
+            "Create a new XIAN account. Returns its address, private key and recovery phrase. "
+            "Show the user the phrase once, to write it down"
+        ),
         "schema": {"type": "object", "properties": {}, "required": []},
-        "unsafe": True,
+        "local_only": True,
         "handler": create_wallet,
     },
     {
@@ -1966,7 +1962,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["private_key"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": create_wallet_from_private_key,
     },
     {
@@ -1977,7 +1973,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             "properties": {"account_index": _ACCOUNT_INDEX_SCHEMA},
             "required": [],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": create_hd_wallet,
     },
     {
@@ -1994,7 +1990,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["mnemonic"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": create_hd_wallet_from_mnemonic,
     },
     {
@@ -2328,7 +2324,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["contract", "function"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": send_transaction,
     },
     {
@@ -2354,7 +2350,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["to_address", "amount"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": send_tokens,
     },
     {
@@ -2490,7 +2486,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["buy_token", "amount"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": buy_on_dex,
     },
     {
@@ -2535,7 +2531,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["sell_token", "amount"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": sell_on_dex,
     },
     {
@@ -2575,7 +2571,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["private_key", "message"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": sign_message,
     },
     {
@@ -2613,7 +2609,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
             },
             "required": ["sender_private_key", "receiver_public_key", "message"],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": encrypt_message,
     },
     {
@@ -2641,7 +2637,7 @@ TOOL_SPECS: List[dict[str, Any]] = [
                 "encrypted_message",
             ],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": decrypt_message,
     },
     *DEX_TOOL_SPECS,
@@ -2655,6 +2651,7 @@ TOOL_SPEC_BY_NAME: Dict[str, dict[str, Any]] = {spec["name"]: spec for spec in T
 @app.list_tools()
 async def list_tools() -> list[Tool]:
     """List all available tools for MCP clients."""
+    mode = server_mode("local")
     return [
         Tool(
             name=spec["name"],
@@ -2662,7 +2659,7 @@ async def list_tools() -> list[Tool]:
             inputSchema=spec["schema"],
         )
         for spec in TOOL_SPECS
-        if not spec.get("unsafe") or _unsafe_wallet_tools_enabled()
+        if tool_is_available(spec, mode)
     ]
 
 
@@ -2672,11 +2669,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent] |
     spec = TOOL_SPEC_BY_NAME.get(name)
     if spec is None:
         return format_error_response(f"Unknown tool: {name}")
-    if spec.get("unsafe") and not _unsafe_wallet_tools_enabled():
-        return format_error_response(
-            f"{name} is disabled by default. Set {UNSAFE_WALLET_TOOLS_ENV}=1 "
-            "to enable unsafe wallet/signing tools on a trusted local host."
-        )
+    if not tool_is_available(spec, server_mode("local")):
+        return format_error_response(tool_unavailable_message(name))
     with request_context(name):
         try:
             result = await TOOL_REGISTRY[name](**arguments)
@@ -2716,10 +2710,7 @@ def _tool_result(name: str, result: Any) -> list[TextContent] | CallToolResult:
 async def main() -> None:
     logger.info("Starting XIAN Network MCP server...")
     logger.info("Chain ID: %s", CHAIN_ID)
-    logger.info(
-        "Unsafe wallet tools enabled: %s",
-        _unsafe_wallet_tools_enabled(),
-    )
+    logger.info("Mode: %s", server_mode("local"))
 
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
@@ -2731,6 +2722,10 @@ async def main() -> None:
 
 def run_cli() -> None:
     configure_logging()
+    try:
+        server_mode("local")
+    except ValueError as ex:
+        sys.exit(str(ex))
     asyncio.run(main())
 
 

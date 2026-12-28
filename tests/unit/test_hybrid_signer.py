@@ -23,19 +23,19 @@ def custody(tmp_path):
     return legacy, draft, path
 
 
-def test_local_configured_signer_is_explicit_and_fail_closed(custody, monkeypatch):
+async def test_local_configured_signer_is_explicit_and_fail_closed(custody, monkeypatch):
     from transaction_signer import signer_available, transaction_wallet
 
     legacy, draft, path = custody
     monkeypatch.setenv("XIAN_ACTIVE_BACKUP_FILE", str(path))
     monkeypatch.setenv("XIAN_BACKUP_PASSWORD", "backup test password")
     assert signer_available("")
-    assert transaction_wallet("", "local-test", Wallet).public_key == legacy.public_key
+    assert (await transaction_wallet("", "local-test")).public_key == legacy.public_key
     with pytest.raises(ValueError, match="exactly one"):
-        transaction_wallet(legacy.private_key, "local-test", Wallet)
+        await transaction_wallet(legacy.private_key, "local-test")
     monkeypatch.setenv("XIAN_BACKUP_PASSWORD", "incorrect")
     with pytest.raises(Exception):
-        transaction_wallet("", "local-test", Wallet)
+        await transaction_wallet("", "local-test")
 
 
 @pytest.fixture
@@ -50,10 +50,10 @@ def native(tmp_path, monkeypatch):
     return backup
 
 
-def test_native_service_credential_produces_compact_spend(native):
+async def test_native_service_credential_produces_compact_spend(native):
     from transaction_signer import transaction_wallet
 
-    signer = transaction_wallet("", "local-test", Wallet)
+    signer = await transaction_wallet("", "local-test")
     tx = signer.sign_transaction(
         {
             "chain_id": "local-test",
@@ -100,7 +100,7 @@ async def test_a_signer_that_never_sent_anything_just_sends(native, monkeypatch)
 @pytest.mark.parametrize("side", ["buy", "sell"])
 async def test_dex_helper_quotes_and_submits_with_configured_signer(custody, monkeypatch, side):
     legacy, _, path = custody
-    monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+    monkeypatch.setenv("XIAN_MCP_MODE", "local")
     monkeypatch.setenv("XIAN_ACTIVE_BACKUP_FILE", str(path))
     monkeypatch.setenv("XIAN_BACKUP_PASSWORD", "backup test password")
     monkeypatch.setattr(xian_server, "CHAIN_ID", "local-test")
@@ -145,7 +145,7 @@ async def test_dex_helper_quotes_and_submits_with_configured_signer(custody, mon
 
 
 async def test_no_signing_tool_demands_a_key_that_the_server_may_already_have(monkeypatch):
-    monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+    monkeypatch.setenv("XIAN_MCP_MODE", "local")
     tools = {tool.name: tool.inputSchema for tool in await xian_server.list_tools()}
 
     signing = {

@@ -16,7 +16,7 @@ from inspect import signature
 from itertools import batched
 from typing import Any
 
-from xian_py import Wallet, XianAsync
+from xian_py import XianAsync
 from xian_py.models import TransactionSubmission
 from xian_py.transaction import simulate_tx_async
 from xian_runtime_types.decimal import ContractingDecimal, canonical_fixed
@@ -1140,7 +1140,7 @@ async def _submit_plan(
         plan = claimed.plan
         calls = _validate_plan(plan, allowed_operations)
         _check_confirmation(plan["confirm"], confirmed)
-        wallet = transaction_wallet(private_key, CHAIN_ID, Wallet)
+        wallet = await transaction_wallet(private_key, CHAIN_ID)
         if plan.get("account") != wallet.public_key:
             return _error("Plan account does not match the signing wallet")
         simulations: list[Any] = []
@@ -1513,7 +1513,7 @@ def _submit_spec(handler: Any, planner: str) -> dict[str, Any]:
             },
             "required": ["plan_id", *confirmed],
         },
-        "unsafe": True,
+        "local_only": True,
         "handler": handler,
     }
 

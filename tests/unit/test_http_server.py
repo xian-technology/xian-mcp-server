@@ -4,14 +4,14 @@ from xian_py.exception import TransportError
 from xian_py.models import TransactionReceipt, TransactionSubmission
 
 from http_server import HTTP_CORS_ORIGINS_ENV, HTTP_TOKEN_ENV, create_app
-from tool_policy import UNSAFE_WALLET_TOOLS_ENV
+from tool_policy import MODE_ENV
 
 
 def test_http_send_reports_pending_after_a_lost_broadcast_reply(monkeypatch):
     import xian_server
 
     _clear_http_security_env(monkeypatch)
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
     monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
     tx_hash = "A" * 64
 
@@ -41,7 +41,7 @@ def test_http_send_reports_pending_after_a_lost_broadcast_reply(monkeypatch):
 
 
 def _clear_http_security_env(monkeypatch):
-    monkeypatch.delenv(UNSAFE_WALLET_TOOLS_ENV, raising=False)
+    monkeypatch.delenv(MODE_ENV, raising=False)
     monkeypatch.delenv(HTTP_TOKEN_ENV, raising=False)
     monkeypatch.delenv(HTTP_CORS_ORIGINS_ENV, raising=False)
 
@@ -51,7 +51,7 @@ def _demo_tool_specs():
         return {"safe": True}
 
     async def unsafe_handler():
-        return {"unsafe": True}
+        return {"local": True}
 
     return [
         {
@@ -64,7 +64,7 @@ def _demo_tool_specs():
             "name": "unsafe_tool",
             "description": "unsafe tool",
             "schema": {"type": "object", "properties": {}, "required": []},
-            "unsafe": True,
+            "local_only": True,
             "handler": unsafe_handler,
         },
     ]
@@ -122,7 +122,7 @@ def test_http_bridge_normalizes_sdk_models(monkeypatch):
     assert "raw" not in response.text
 
 
-def test_http_bridge_hides_unsafe_tools_by_default(monkeypatch):
+def test_http_bridge_hides_tools_with_keys_by_default(monkeypatch):
     _clear_http_security_env(monkeypatch)
 
     client = TestClient(create_app(_demo_tool_specs()))
@@ -164,17 +164,17 @@ def test_http_bridge_preserves_contract_raw_inside_a_receipt(monkeypatch):
     assert "raw" not in response.json()["result"]
 
 
-def test_http_bridge_rejects_unsafe_tool_calls_by_default(monkeypatch):
+def test_http_bridge_rejects_tools_with_keys_by_default(monkeypatch):
     _clear_http_security_env(monkeypatch)
 
     client = TestClient(create_app(_demo_tool_specs()))
     response = client.post("/tools/unsafe_tool", json={})
 
     assert response.status_code == 403
-    assert "disabled by default" in response.json()["detail"]
+    assert "off in public mode" in response.json()["detail"]
 
 
-def test_default_xian_http_catalog_hides_and_rejects_unsafe_tools(monkeypatch):
+def test_default_xian_http_catalog_hides_and_rejects_tools_with_keys(monkeypatch):
     _clear_http_security_env(monkeypatch)
 
     client = TestClient(create_app())
@@ -188,12 +188,12 @@ def test_default_xian_http_catalog_hides_and_rejects_unsafe_tools(monkeypatch):
     assert "send_transaction" not in tool_names
     assert "sign_message" not in tool_names
     assert call_response.status_code == 403
-    assert "disabled by default" in call_response.json()["detail"]
+    assert "off in public mode" in call_response.json()["detail"]
 
 
 def test_default_xian_http_catalog_publishes_buy_amount_as_desired_output(monkeypatch):
     _clear_http_security_env(monkeypatch)
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
     monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
 
     client = TestClient(create_app())
@@ -210,9 +210,9 @@ def test_default_xian_http_catalog_publishes_buy_amount_as_desired_output(monkey
     }
 
 
-def test_http_bridge_exposes_unsafe_tools_when_gate_and_token_are_enabled(monkeypatch):
+def test_http_bridge_offers_tools_with_keys_in_local_mode_with_a_token(monkeypatch):
     _clear_http_security_env(monkeypatch)
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
     monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
 
     client = TestClient(create_app(_demo_tool_specs()))
@@ -226,12 +226,12 @@ def test_http_bridge_exposes_unsafe_tools_when_gate_and_token_are_enabled(monkey
         "unsafe_tool",
     }
     assert call_response.status_code == 200
-    assert call_response.json() == {"result": {"unsafe": True}}
+    assert call_response.json() == {"result": {"local": True}}
 
 
-def test_http_bridge_requires_token_when_unsafe_gate_is_enabled(monkeypatch):
+def test_http_bridge_requires_a_token_in_local_mode(monkeypatch):
     _clear_http_security_env(monkeypatch)
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
 
     client = TestClient(create_app(_demo_tool_specs()))
     response = client.get("/tools")

@@ -45,10 +45,9 @@ Numbers are never cut, and a list keeps its beginning. The `raw` fields that
 
 ## DEX Plans
 
-DEX discovery, quotes, and plans are read-only and remain available with the
-unsafe gate disabled. The three `dex_submit_*` tools are value-moving tools and
-use the same unsafe-wallet gate and HTTP bearer-token requirements as sends and
-legacy DEX helpers. Each planner stores an immutable canonical plan in a
+DEX discovery, quotes, and plans are read-only and available in both modes. The
+three `dex_submit_*` tools move value and, like sends and the legacy DEX helpers,
+exist only in local mode. Each planner stores an immutable canonical plan in a
 process-local registry and returns its complete audit JSON with an opaque
 `plan_id`, SHA-256 digest, issue time, and expiry. After confirmation, pass the
 private key, that `plan_id` and every field of the plan's `confirm` object to the
@@ -88,18 +87,26 @@ retried. Wide cursors are returned as decimal strings.
 ## Mnemonic Wallets
 
 `create_hd_wallet(account_index=0)` and
-`create_hd_wallet_from_mnemonic(mnemonic, account_index=0)` derive the Ed25519
-account that Python's `Wallet.from_mnemonic` and the Xian wallets use on a network
-that accepts Ed25519 keys. On a strict network, the same phrase has another address
-in the wallets, and an Ed25519 address could receive but never send. All four
-wallet tools therefore ask the node first and refuse there. Create the account in a
-Xian wallet and give the server its active backup file (`XIAN_ACTIVE_BACKUP_FILE`).
+`create_hd_wallet_from_mnemonic(mnemonic, account_index=0)` open the account that the
+Xian wallets show for the same phrase and index. The phrase has another address on a
+strict network, so all four wallet tools ask the node first:
 
-The optional integer index ranges from 0 through 4294967295. Save the phrase and selected index to restore the same address.
+| Network | Account | Private key |
+| --- | --- | --- |
+| accepts Ed25519 keys | `Wallet.from_mnemonic` of `xian-tech-py` | Ed25519 key |
+| strict | `AccountWallet.from_mnemonic`: free, nothing to register | `master_seed` of the account; a Xian wallet opens it only with the phrase |
+
+An account of the old network has no usable key on a strict one until its owner gives it
+new keys in a Xian wallet. The tools refuse its private key and name it beside the new
+account of its phrase. After the change, use its active backup file
+(`XIAN_ACTIVE_BACKUP_FILE`).
+
+The optional integer index starts at 0 and ends at 4294967295, on a strict network at
+2147483647. Save the phrase and selected index to restore the same address.
 Results include numeric `account_index`, the normalized phrase, and Xian and
 Ethereum keys. The Ethereum helper keeps its default account 0, identified by
-numeric `ethereum_account_index: 0` in the result. These tools remain
-behind the unsafe-wallet opt-in, and their results contain secret key material.
+numeric `ethereum_account_index: 0` in the result. These tools
+exist only in local mode, and their results contain secret key material.
 
 ## Blocks and the Index
 

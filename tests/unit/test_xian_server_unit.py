@@ -28,7 +28,6 @@ from tests.shared import (
     TEST_RECEIVER_PUBLIC_KEY,
     TEST_SENDER_PRIVATE_KEY,
     TEST_SENDER_PUBLIC_KEY,
-    use_network_with_policy,
 )
 from xian_server import (
     buy_on_dex,
@@ -167,10 +166,6 @@ class TokenContractPage:
 
 
 class TestWalletCreation:
-    @pytest.fixture(autouse=True)
-    def ordinary_network(self, monkeypatch):
-        use_network_with_policy(monkeypatch, None)
-
     @pytest.mark.asyncio
     async def test_create_wallet(self):
         result = await create_wallet()
@@ -1761,7 +1756,7 @@ class TestSubmissionToolDescriptions:
     async def test_checktx_tools_tell_the_client_to_confirm_execution(self, monkeypatch):
         # These tools return the CheckTx submission, not the execution result:
         # the description is all an MCP client sees, so it must say so.
-        monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+        monkeypatch.setenv("XIAN_MCP_MODE", "local")
 
         tools = {tool.name: tool for tool in await xian_server.list_tools()}
 
@@ -1771,10 +1766,10 @@ class TestSubmissionToolDescriptions:
             assert "get_transaction" in description, name
 
 
-class TestUnsafeToolGating:
+class TestModes:
     @pytest.mark.asyncio
-    async def test_list_tools_hides_unsafe_tools_by_default(self, monkeypatch):
-        monkeypatch.delenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", raising=False)
+    async def test_list_tools_hides_tools_with_keys_in_public_mode(self, monkeypatch):
+        monkeypatch.setenv("XIAN_MCP_MODE", "public")
 
         tools = await xian_server.list_tools()
         tool_names = {tool.name for tool in tools}
@@ -1785,18 +1780,18 @@ class TestUnsafeToolGating:
         assert "get_balance" in tool_names
 
     @pytest.mark.asyncio
-    async def test_call_tool_rejects_unsafe_tools_by_default(self, monkeypatch):
-        monkeypatch.delenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", raising=False)
+    async def test_call_tool_rejects_tools_with_keys_in_public_mode(self, monkeypatch):
+        monkeypatch.setenv("XIAN_MCP_MODE", "public")
 
         result = await xian_server.call_tool("create_wallet", {})
 
         assert result.isError is True
         assert len(result.content) == 1
-        assert "disabled by default" in result.content[0].text
+        assert "off in public mode" in result.content[0].text
 
     @pytest.mark.asyncio
     async def test_call_tool_flags_structured_dex_refusals_as_errors(self, monkeypatch):
-        monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+        monkeypatch.setenv("XIAN_MCP_MODE", "local")
 
         result = await xian_server.call_tool(
             "dex_submit_swap",
@@ -1815,8 +1810,8 @@ class TestUnsafeToolGating:
         assert json.loads(result.content[0].text)["ok"] is False
 
     @pytest.mark.asyncio
-    async def test_list_tools_exposes_unsafe_tools_when_enabled(self, monkeypatch):
-        monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+    async def test_list_tools_exposes_tools_with_keys_in_local_mode(self, monkeypatch):
+        monkeypatch.setenv("XIAN_MCP_MODE", "local")
 
         tools = await xian_server.list_tools()
         tool_names = {tool.name for tool in tools}
@@ -1830,7 +1825,7 @@ class TestUnsafeToolGating:
         self,
         monkeypatch,
     ):
-        monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+        monkeypatch.setenv("XIAN_MCP_MODE", "local")
 
         tools = await xian_server.list_tools()
         buy_tool = next(tool for tool in tools if tool.name == "buy_on_dex")
@@ -1961,7 +1956,7 @@ class TestToolErrorFlags:
     async def test_checktx_rejections_have_a_structured_outcome_with_the_reason(
         self, monkeypatch, tool, arguments
     ):
-        monkeypatch.setenv("XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS", "1")
+        monkeypatch.setenv("XIAN_MCP_MODE", "local")
         monkeypatch.setattr(xian_server, "XianAsync", _RejectingXianAsync)
         _fixed_trade_bounds(monkeypatch)
 

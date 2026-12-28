@@ -27,8 +27,13 @@ TEST_DEX_TOKEN = "con_test_token"
 TEST_DEX_BASE = "currency"
 
 
-def use_network_with_policy(monkeypatch, policy: dict | None) -> None:
-    """Let the wallet tools find a network with this account policy, or an ordinary one."""
+def use_network_with_policy(
+    monkeypatch, policy: dict | None, *, listed: tuple = (), record: tuple = ()
+) -> None:
+    """Let a key meet a network with this account policy, or an ordinary one.
+
+    ``listed`` and ``record`` are addresses of the old network: before and after their upgrade.
+    """
 
     class Client:
         def __init__(self, *_args, **_kwargs):
@@ -40,8 +45,12 @@ def use_network_with_policy(monkeypatch, policy: dict | None) -> None:
         async def __aexit__(self, *_args):
             return None
 
-        async def get_state(self, *key):
-            assert key == ("_accounts", "policy")
-            return policy
+        async def get_state(self, contract, name, *keys):
+            assert contract == "_accounts"
+            if name == "policy":
+                return policy
+            if name == "records":
+                return {"epoch": 1} if keys[0] in record else None
+            return True if keys[-1] in listed else None
 
-    monkeypatch.setattr("xian_server.XianAsync", Client)
+    monkeypatch.setattr("transaction_signer.XianAsync", Client)

@@ -19,7 +19,7 @@ from dex_plan_registry import PlanRegistry, PlanRegistryError
 from http_server import HTTP_TOKEN_ENV, create_app
 from serialization import normalize_for_transport
 from tests.shared import TEST_ADDRESS, TEST_PRIVATE_KEY, TEST_TX_HASH
-from tool_policy import UNSAFE_WALLET_TOOLS_ENV
+from tool_policy import MODE_ENV
 
 PAIRS = [
     {
@@ -998,7 +998,7 @@ async def test_dex_wait_live_event_validates_source_and_bounds():
 
 
 def test_http_catalog_exposes_read_planners_and_gates_submitters(monkeypatch):
-    monkeypatch.delenv(UNSAFE_WALLET_TOOLS_ENV, raising=False)
+    monkeypatch.delenv(MODE_ENV, raising=False)
     monkeypatch.delenv(HTTP_TOKEN_ENV, raising=False)
     client = TestClient(create_app())
     names = {tool["name"] for tool in client.get("/tools").json()}
@@ -1011,7 +1011,7 @@ def test_http_catalog_exposes_read_planners_and_gates_submitters(monkeypatch):
     )
     assert rejected.status_code == 403
 
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
     monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
     enabled = TestClient(create_app()).get("/tools", headers={"Authorization": "Bearer dev-secret"})
     enabled_names = {tool["name"] for tool in enabled.json()}
@@ -1083,7 +1083,7 @@ def test_http_plan_id_round_trip_and_replay_rejection(monkeypatch):
     monkeypatch.setattr(dex_tools, "_allowance", allowance)
     monkeypatch.setattr(dex_tools, "XianAsync", FakeXian)
     monkeypatch.setattr(dex_tools, "simulate_tx_async", simulate)
-    monkeypatch.setenv(UNSAFE_WALLET_TOOLS_ENV, "1")
+    monkeypatch.setenv(MODE_ENV, "local")
     monkeypatch.setenv(HTTP_TOKEN_ENV, "dev-secret")
     client = TestClient(create_app())
     headers = {"Authorization": "Bearer dev-secret"}

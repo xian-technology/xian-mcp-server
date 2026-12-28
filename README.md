@@ -5,11 +5,12 @@
 
 `xian-mcp-server` connects AI assistants to the Xian blockchain. Claude Desktop, LM Studio
 and other clients of the Model Context Protocol (MCP) can read balances, contracts and
-blocks through it, find contracts in Xian Hub, quote DEX trades and, if you allow it, sign
+blocks through it, find contracts in Xian Hub, quote DEX trades, create accounts and sign
 transactions. Scripts and web apps use the same tools over HTTP.
 
-> **Local use only.** The server can handle private keys. Do not expose it to the internet
-> or use it with production wallets.
+> **For your own computer.** In local mode the server handles private keys, and your
+> assistant sees them. Do not expose it to the internet or use it with production wallets.
+> Everywhere else, use [public mode](#local-and-public-mode).
 
 The [guide on the docs site](https://docs.xian.technology/tools/mcp-server) introduces it.
 [CLAUDE.md](CLAUDE.md) is the full tool reference, written for AI assistants.
@@ -54,7 +55,7 @@ replay events.
 ## Quick Start
 
 You need Docker, or Python 3.14 with [`uv`](https://docs.astral.sh/uv/). The tools read
-from a node; without one, only the Hub, wallet and crypto tools work.
+from a node; without one, only the Hub tools, `verify_signature` and `decrypt_message` work.
 
 ```bash
 git clone https://github.com/xian-technology/xian-mcp-server.git
@@ -154,16 +155,22 @@ docker buildx build --target local --load -t xian-mcp-server \
   .
 ```
 
-## Tools That Touch Keys
+## Local and Public Mode
 
-Tools that create or import wallets, sign, encrypt, send or trade are off by default. They
-do not appear in the list and cannot be called. To allow them, set
-`XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1`; HTTP mode then also needs `XIAN_MCP_HTTP_TOKEN`.
+| `XIAN_MCP_MODE` | Tools | Default for |
+| --- | --- | --- |
+| `local` | all, also those that create or open accounts, sign, encrypt, send or trade | MCP over stdin and stdout, which an assistant starts on your computer |
+| `public` | everything that needs no key: balances, contracts, blocks, quotes, DEX plans, Hub | HTTP |
 
-- Quotes and DEX plans work without this. A plan is signed only by the matching
+In public mode the other tools do not appear in the list and cannot be called. HTTP in
+local mode needs `XIAN_MCP_HTTP_TOKEN`.
+
+- `create_wallet` returns the recovery phrase and the private key. The phrase opens the
+  account in every Xian wallet. The other tools take the private key.
+- Quotes and DEX plans work in both modes. A plan is signed only by the matching
   `dex_submit_*` tool, once, and expires after five minutes. The tool asks again for the
   recipient and the amounts, so your assistant shows them when it asks for approval.
-- Wallet tools return secret keys by design. Protect their results.
+- Whoever can read the chat can use the accounts in it. Keep only small amounts there.
 - A pending result contains the transaction hash. Look it up before you sign another one.
 
 [docs/OPERATIONS.md](docs/OPERATIONS.md) covers tokens, CORS, hybrid accounts and logs.
@@ -177,10 +184,10 @@ do not appear in the list and cannot be called. To allow them, set
 | `XIAN_GRAPHQL` | `http://127.0.0.1:5000/graphql` | GraphQL endpoint of the index |
 | `XIAN_HUB_URL` | `http://127.0.0.1:8000` | Hub backend origin, without a path |
 | `XIAN_INCLUDE_RAW` | `false` | include the SDK's `raw` metadata in responses |
-| `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS` | `false` | enable the tools that touch keys |
+| `XIAN_MCP_MODE` | `local`, over HTTP `public` | whether the tools that handle keys are offered |
 | `HTTP_HOST`, `HTTP_PORT` | `127.0.0.1`, `8100` | bind address of HTTP mode |
 | `HTTP_PUBLISH_HOST` | `127.0.0.1` | host interface that Docker Compose publishes on |
-| `XIAN_MCP_HTTP_TOKEN` | unset | bearer token; required with unsafe tools or a non-loopback bind |
+| `XIAN_MCP_HTTP_TOKEN` | unset | bearer token; required in local mode or with a non-loopback bind |
 | `XIAN_MCP_HTTP_CORS_ORIGINS` | unset | comma-separated browser origins that may call HTTP mode |
 | `XIAN_MCP_DEX_PLAN_TTL_SECONDS` | `300` | lifetime of a DEX plan, 30 to 900 seconds |
 | `XIAN_MCP_DEX_PLAN_MAX_ENTRIES` | `256` | stored DEX plans before the oldest is dropped, 1 to 1000 |
@@ -190,7 +197,7 @@ change what you need.
 
 ## Principles
 
-- **Local by default.** The server may hold private keys, so it stays on your machine.
+- **Keys stay local.** Tools that handle keys are for your own machine; public mode has none.
 - **One catalog, two transports.** MCP and HTTP expose the same tools and schemas.
 - **Confirm before value moves.** Every tool that sends or trades expects the user's
   confirmation; see [CLAUDE.md](CLAUDE.md).
@@ -260,7 +267,7 @@ integration tests daily or on request.
 - [AGENTS.md](AGENTS.md) — guidance for AI agents and contributors
 - [CLAUDE.md](CLAUDE.md) — full tool reference and workflows for AI assistants
 - [docs/TOOLS.md](docs/TOOLS.md) — amounts, results, DEX plans, events, Hub and mnemonic wallets
-- [docs/OPERATIONS.md](docs/OPERATIONS.md) — HTTP access, unsafe tools, hybrid accounts and logs
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — HTTP access, local mode, hybrid accounts and logs
 - [`xian-py`](https://github.com/xian-technology/xian-py) — the SDK behind the tools
 - [`xian-ai-skills`](https://github.com/xian-technology/xian-ai-skills) — skills that teach assistants how to work with Xian
 

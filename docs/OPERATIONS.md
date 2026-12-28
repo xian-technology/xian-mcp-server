@@ -1,6 +1,6 @@
 # Operating the Server
 
-The HTTP mode, the switch for tools that touch keys, signing with a hybrid account, and
+The HTTP mode, local and public mode, signing with a hybrid account, and
 logs. The [README](../README.md) shows how to start the server.
 
 ## HTTP Mode
@@ -10,18 +10,18 @@ the host port to `127.0.0.1` by default while the process listens on `0.0.0.0`
 inside the container. With Compose, set `HTTP_PUBLISH_HOST=::1` to publish the
 host port on IPv6 loopback, then call `http://[::1]:8100/tools`.
 
-Unsafe wallet/signing tools are hidden from `GET /tools` and rejected by
-`POST /tools/{name}` unless `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1` is set.
-When unsafe tools are enabled, or when HTTP binds to a non-loopback address, set
+HTTP starts in public mode: the tools that handle keys are missing from `GET /tools`
+and refused by `POST /tools/{name}` unless `XIAN_MCP_MODE=local` is set.
+In local mode, or when HTTP binds to a non-loopback address, set
 `XIAN_MCP_HTTP_TOKEN` and send it as a bearer token. IPv4 loopback,
 `localhost`, and IPv6 loopback binds such as `::1` or `[::1]` do not require a
-token unless unsafe tools are enabled or a token is explicitly configured. IPv6
+token in public mode unless one is configured. IPv6
 wildcard `::` and other non-loopback IPv6 binds require a token.
 
-### Enabling Unsafe Tools
+### Local Mode over HTTP
 
 ```bash
-export XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1
+export XIAN_MCP_MODE=local
 export XIAN_MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
 
 curl http://localhost:8100/tools \
@@ -43,7 +43,7 @@ server that uses the `TOOL_SPECS` pattern; see the source for the
 
 ## Signing with a Hybrid Account
 
-On a trusted local server with unsafe wallet tools enabled, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. The account may be new: it needs only a balance, and its first transaction carries the keys. Leave out the `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. The standard locked install includes hybrid signing support.
+In local mode, `XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD` select an encrypted active credential for transaction submission. The account may be new: it needs only a balance, and its first transaction carries the keys. Leave out the `private_key` tool argument in this mode. Set `XIAN_SIGNER_ADDRESS` to enforce an expected address. Requests using this signer have the operator account’s spending authority. The standard locked install includes hybrid signing support.
 
 For a historical credential without a wire-policy marker, set `XIAN_ACCOUNT_POLICY_VERSION` to the confirmed chain policy (`1` or `2`). A native credential generated for policy 2 carries its own marker. Keep the offline master and recovery material separate from the active signer.
 

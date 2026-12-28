@@ -1,11 +1,14 @@
-"""Shared tool exposure policy for MCP transports."""
+"""Which tools the server offers: all on the user's own computer, none with keys elsewhere."""
 
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Literal
 
-UNSAFE_WALLET_TOOLS_ENV = "XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS"
+Mode = Literal["local", "public"]
+
+MODE_ENV = "XIAN_MCP_MODE"
+_FORMER_SWITCH = "XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS"
 
 # Shown to the model by both transports.
 CHAIN_TEXT_NOTE = (
@@ -14,17 +17,23 @@ CHAIN_TEXT_NOTE = (
 )
 
 
-def unsafe_wallet_tools_enabled() -> bool:
-    value = os.environ.get(UNSAFE_WALLET_TOOLS_ENV, "")
-    return value.strip().lower() in {"1", "true", "yes", "on"}
+def server_mode(default: Mode) -> Mode:
+    """``local`` or ``public``. The transport knows the default: an assistant starts the stdio
+    server on its own computer, while anybody who reaches the port can call the HTTP server."""
+    if _FORMER_SWITCH in os.environ:
+        raise ValueError(f"{_FORMER_SWITCH} is gone. Set {MODE_ENV} to local or public instead.")
+    mode = os.environ.get(MODE_ENV, "").strip().lower() or default
+    if mode not in ("local", "public"):
+        raise ValueError(f"{MODE_ENV} must be local or public.")
+    return mode
 
 
-def tool_is_available(spec: dict[str, Any]) -> bool:
-    return not spec.get("unsafe") or unsafe_wallet_tools_enabled()
+def tool_is_available(spec: dict[str, Any], mode: Mode) -> bool:
+    return mode == "local" or not spec.get("local_only")
 
 
-def unsafe_tool_disabled_message(name: str) -> str:
+def tool_unavailable_message(name: str) -> str:
     return (
-        f"{name} is disabled by default. Set {UNSAFE_WALLET_TOOLS_ENV}=1 "
-        "to enable unsafe wallet/signing tools on a trusted local host."
+        f"{name} handles secret keys and is off in public mode. "
+        f"On your own computer, start the server with {MODE_ENV}=local."
     )

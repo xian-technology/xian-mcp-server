@@ -6,7 +6,10 @@ This MCP server provides comprehensive blockchain functionality for the XIAN Net
 ## Critical Security Guidelines
 
 ### ⚠️ Private Key Handling
-- **NEVER log, display, or echo private keys in responses**
+- After you created an account, show the user its address and recovery phrase **once**, and
+  ask them to write the phrase down. Whoever reads the chat can use the account, so suggest
+  only small amounts for it.
+- **NEVER log, display, or echo private keys in any other response**
 - Private keys are 64-character hexadecimal strings
 - Always validate private key format before operations
 - Treat all private keys as highly sensitive data
@@ -73,19 +76,23 @@ In XIAN, these terms are often used interchangeably:
 
 ### Wallet Management
 
-The four wallet tools make Ed25519 keys and ask the node first. On a strict network
-(version 2 of `_accounts.policy`) they refuse, because such an address can receive but never
-send. The user makes the account in a Xian wallet instead, and this server signs with its
-active backup file (`XIAN_ACTIVE_BACKUP_FILE`).
+The four wallet tools exist only in local mode (`XIAN_MCP_MODE`). They ask the node which
+kind of account its network uses, so they need a reachable node. Every tool with a
+`private_key` argument takes the key they return.
+
+On a strict network (version 2 of `_accounts.policy`) a new account is free and ready at
+once. It signs transactions, but no messages. The result carries a `note`: tell the user what
+it says. A key of the old network can't send anything there, and the tools say so.
 
 #### create_wallet()
-Creates a new wallet with random Ed25519 keypair.
+Creates a new account with a 24-word recovery phrase.
 - No parameters required
-- Returns: `public_key`, `private_key`
-- **User must save both securely**
+- Returns: `public_key` (the address), `private_key`, `mnemonic`, `account_index` (0), and
+  `note` on a strict network
+- **User must save the phrase securely**; it opens the account in every Xian wallet
 
 #### create_wallet_from_private_key(private_key)
-Restores wallet from existing private key.
+Opens the account of an existing private key.
 - Use when user already has a private key
 - Validates key format
 - Returns: `public_key`, `private_key`
@@ -93,9 +100,9 @@ Restores wallet from existing private key.
 #### create_hd_wallet(account_index=0)
 Creates new HD (Hierarchical Deterministic) wallet with BIP39 mnemonic.
 - Generates a 24-word recovery phrase with current xian-tech-py defaults
-- Selects an integer account index from 0 through 4294967295
-- Derives the XIAN account as `Wallet.from_mnemonic` and the Xian wallets do for a
-  network that accepts Ed25519 keys; the Ethereum helper keeps account 0
+- Selects an integer account index from 0 through 4294967295 (2147483647 on a strict network)
+- Derives the XIAN account as the Xian wallets do on this network; the Ethereum helper keeps
+  account 0
 - Returns: `mnemonic`, numeric `account_index`, numeric `ethereum_account_index`
   (always 0), XIAN keys, ETH keys
 - **User must save mnemonic securely offline**
@@ -216,8 +223,7 @@ Prefer the first-class `dex_*` workflow for agents:
    private key, the returned `plan_id` and every field of the plan's `confirm`
    object: the recipient, the tokens, what is spent and the least that comes
    back. They show the user what the call does. Any difference from the plan is
-   refused before signing. Submitters are hidden unless
-   `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS=1`, simulate by default, and verify that
+   refused before signing. Submitters exist only in local mode, simulate by default, and verify that
    the stored plan account matches the private key. A submission attempt
    atomically consumes the plan before any calls are sent, so retry by creating
    and confirming a fresh plan. Plans are process-local, short-lived, bounded,
@@ -287,6 +293,7 @@ Signs a text the way the Xian wallets do: together with the chain ID and the
 account, so the signature is never valid for a transaction or a permit.
 - Returns: signature (hex string)
 - Use for authentication or proof of ownership
+- Accounts of a strict network cannot sign or encrypt messages
 
 #### verify_signature(address, message, signature)
 Verifies a signature made by `sign_message` or a Xian wallet on this chain.
@@ -308,7 +315,7 @@ Decrypts received message.
 ### Workflow 1: Create Wallet and Check Balance
 ```
 1. create_wallet() or create_hd_wallet()
-2. Save credentials securely
+2. Show the address and the recovery phrase once; the user writes the phrase down
 3. Fund wallet (user must do this externally)
 4. get_balance(address, "currency")
 ```
@@ -482,7 +489,7 @@ If troubleshooting, server logs go to stderr:
 - ✅ Suggest next steps
 
 ### Don't:
-- ❌ Never display private keys in responses
+- ❌ Never display private keys in responses, except once right after you created the account
 - ❌ Don't execute transactions without confirmation
 - ❌ Don't assume user wants to proceed
 - ❌ Don't ignore error messages

@@ -21,8 +21,9 @@ Usage:
 Environment:
     HTTP_HOST  — bind address (default: 127.0.0.1)
     HTTP_PORT  — bind port    (default: 8100)
-    XIAN_MCP_HTTP_TOKEN — optional bearer token; required for unsafe tools
-                          or non-loopback binds
+    XIAN_MCP_HTTP_TOKEN — optional bearer token; required in local mode
+                          or for non-loopback binds
+    XIAN_MCP_MODE — public (default) or local, which adds the tools that handle keys
     XIAN_MCP_HTTP_CORS_ORIGINS — comma-separated browser origins to allow
 """
 
@@ -32,6 +33,7 @@ import ipaddress
 import logging
 import os
 import secrets
+import sys
 from inspect import signature
 from typing import Any
 
@@ -43,10 +45,10 @@ from logging_setup import configure_logging, exception_context, request_context
 from serialization import normalize_for_transport
 from tool_policy import (
     CHAIN_TEXT_NOTE,
-    UNSAFE_WALLET_TOOLS_ENV,
+    MODE_ENV,
+    server_mode,
     tool_is_available,
-    unsafe_tool_disabled_message,
-    unsafe_wallet_tools_enabled,
+    tool_unavailable_message,
 )
 
 logger = logging.getLogger(__name__)
@@ -87,8 +89,8 @@ def _is_loopback_host(host: str) -> bool:
 def _token_required_reason(bind_host: str) -> str | None:
     if os.environ.get(HTTP_TOKEN_ENV, ""):
         return f"{HTTP_TOKEN_ENV} is set"
-    if unsafe_wallet_tools_enabled():
-        return f"{UNSAFE_WALLET_TOOLS_ENV}=1 enables wallet/signing tools"
+    if server_mode("public") == "local":
+        return f"{MODE_ENV}=local offers the tools that handle keys"
     if not _is_loopback_host(bind_host):
         return f"{HTTP_HOST_ENV}={bind_host} is not a loopback bind"
     return None
@@ -105,7 +107,7 @@ def _require_http_auth(request: Request, *, bind_host: str) -> None:
             status_code=503,
             detail=(
                 f"{HTTP_TOKEN_ENV} is required because {reason}. "
-                "Set a bearer token or bind HTTP to 127.0.0.1 with unsafe tools disabled."
+                "Set a bearer token, or use public mode on 127.0.0.1."
             ),
         )
 
@@ -219,6 +221,7 @@ def create_app(
     async def list_tools(request: Request) -> list[dict[str, Any]]:
         """List all available tools with their schemas."""
         _require_http_auth(request, bind_host=bind_host)
+        mode = server_mode("public")
         return [
             {
                 "name": name,
@@ -226,7 +229,7 @@ def create_app(
                 "parameters": entry["schema"],
             }
             for name, entry in registry.items()
-            if tool_is_available(entry["spec"])
+            if tool_is_available(entry["spec"], mode)
         ]
 
     @app.post("/tools/{tool_name}")
@@ -243,10 +246,10 @@ def create_app(
                 status_code=404,
                 detail=f"Unknown tool: {tool_name}. Use GET /tools to list available tools.",
             )
-        if not tool_is_available(entry["spec"]):
+        if not tool_is_available(entry["spec"], server_mode("public")):
             raise HTTPException(
                 status_code=403,
-                detail=unsafe_tool_disabled_message(tool_name),
+                detail=tool_unavailable_message(tool_name),
             )
 
         return await _invoke_tool(tool_name, entry, body or {})
@@ -262,6 +265,10 @@ def run_http_server() -> None:
     import uvicorn
 
     configure_logging()
+    try:
+        logger.info("Mode: %s", server_mode("public"))
+    except ValueError as ex:
+        sys.exit(str(ex))
 
     host = os.environ.get(HTTP_HOST_ENV, DEFAULT_HTTP_HOST)
     port = int(os.environ.get(HTTP_PORT_ENV, DEFAULT_HTTP_PORT))

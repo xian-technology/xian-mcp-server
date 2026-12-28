@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Breaking
 
+- **Local and public mode** replace `XIAN_MCP_ENABLE_UNSAFE_WALLET_TOOLS`. Set
+  `XIAN_MCP_MODE=public` to offer no tool that handles a key. A server that an
+  assistant starts over stdin and stdout is now `local` by default and offers all
+  tools. HTTP stays `public` by default, and needs a token in local mode. The server
+  does not start while the old variable is set, so remove it.
 - `sign_message` signs the same envelope as the Xian wallets, with the chain ID and
   the account. Before, it signed any text as it was: a text that was a transaction
   gave a valid payment. **Signatures made with an earlier version no longer verify**
@@ -18,8 +23,21 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
   dialog showed only the `plan_id` before. A difference from the plan is refused
   before anything is signed.
 
+### Added
+
+- **Accounts for strict networks.** `create_wallet`, `create_hd_wallet` and
+  `create_hd_wallet_from_mnemonic` make and restore the free accounts of these
+  networks, with the address that the Xian wallets show for the same recovery phrase.
+  Every sending tool takes the returned private key. The tools ask the node which kind
+  of account its network uses. They refuse the key of an old account, which can't send
+  anything there, and say what to do.
+- `create_wallet` also returns a recovery phrase, so its account opens in every Xian
+  wallet.
+
 ### Changed
 
+- `sign_message` and `encrypt_message` need a reachable node. They refuse an account
+  of a strict network, whose key would sign for an address that nobody owns.
 - The configured signer (`XIAN_ACTIVE_BACKUP_FILE`) can be a new account that never
   sent anything. Its first transaction carries the keys.
 - Contract source comes in parts of at most 40,000 characters and a state value in
@@ -31,10 +49,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
-- `create_wallet`, `create_wallet_from_private_key`, `create_hd_wallet` and
-  `create_hd_wallet_from_mnemonic` refuse to make an address on a strict network. It
-  could receive there, but nobody could ever send anything from it. The tools need a
-  reachable node for that.
 - `send_tokens`, `send_transaction` and the three `dex_submit_*` tools no longer
   list `private_key` as required. A server with an active backup signs without it,
   but assistants were told to ask for a key.

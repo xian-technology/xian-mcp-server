@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import xian_server
 from http_server import HTTP_TOKEN_ENV, create_app
-from tool_policy import UNSAFE_WALLET_TOOLS_ENV
+from tool_policy import MODE_ENV
 
 PIN = {"slug": "market", "version": "2.0.0+build.2"}
 CODE = "def demo():\r\n    return '€'\r\n"
@@ -56,7 +56,7 @@ def bundle(path=MEMBER["path"], code=CODE, extra=False, slug="market"):
 
 @pytest.fixture
 def hub(monkeypatch):
-    monkeypatch.delenv(UNSAFE_WALLET_TOOLS_ENV, raising=False)
+    monkeypatch.delenv(MODE_ENV, raising=False)
     monkeypatch.delenv(HTTP_TOKEN_ENV, raising=False)
     monkeypatch.setenv("XIAN_HUB_URL", "http://localhost:8378/")
     routes = {}
