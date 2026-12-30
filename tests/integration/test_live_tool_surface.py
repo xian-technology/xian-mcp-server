@@ -75,6 +75,8 @@ def _live_private_key() -> str:
 def _assert_success(result: Any, *, tool: str) -> Any:
     if isinstance(result, str) and result.startswith("❌"):
         pytest.fail(f"{tool} failed: {result}")
+    if isinstance(result, dict) and result.get("ok") is False:
+        pytest.fail(f"{tool} failed: {result.get('error')}")
     return result
 
 
@@ -344,6 +346,17 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
             tool="send_transaction",
         )
         await _wait_for_indexed_tx(_tx_hash(approve_result))
+        # The helper sells what it takes from the account, so it needs this token as well.
+        approve_result = _assert_success(
+            await send_transaction(
+                private_key=private_key,
+                contract=dex_token,
+                function="approve",
+                kwargs={"to": "con_dex_helper", "amount": Decimal("0.001")},
+            ),
+            tool="send_transaction",
+        )
+        await _wait_for_indexed_tx(_tx_hash(approve_result))
         live_swap_task = asyncio.create_task(
             dex_wait_live_event(
                 contract="con_pairs",
@@ -416,7 +429,7 @@ async def test_live_mcp_tool_surface_against_dev_node() -> None:
                     await dex_plan_remove_liquidity(
                         dex_base,
                         dex_token,
-                        Decimal(str(lp_balance)) / 10,
+                        min(Decimal(str(lp_balance)), Decimal("0.0001")),
                         address,
                         address,
                     ),
