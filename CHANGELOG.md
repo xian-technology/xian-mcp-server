@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ## Unreleased
 
+### Added
+
+- MCP clients can connect to an address: HTTP mode answers them at `POST /mcp` (Streamable
+  HTTP). Like the other routes it starts in public mode, without the tools that handle keys,
+  and needs the token in local mode.
+
 ## 0.2.0 - 2026-12-28
 
 ### Breaking

@@ -56,6 +56,7 @@ from serialization import (
 )
 from tool_policy import (
     CHAIN_TEXT_NOTE,
+    Mode,
     server_mode,
     tool_is_available,
     tool_unavailable_message,
@@ -79,9 +80,6 @@ from xian_connection import (
 
 logger = logging.getLogger("xian-server")
 SUBMISSION_CONFIG = replace(CLIENT_CONFIG, retry=replace(CLIENT_CONFIG.retry, max_attempts=1))
-
-# === MCP APP INITIALIZATION ===
-app = Server("xian", instructions=CHAIN_TEXT_NOTE)
 
 
 # === HELPER: RESPONSE FORMATTING ===
@@ -2648,10 +2646,9 @@ TOOL_REGISTRY: Dict[str, ToolHandler] = {spec["name"]: spec["handler"] for spec 
 TOOL_SPEC_BY_NAME: Dict[str, dict[str, Any]] = {spec["name"]: spec for spec in TOOL_SPECS}
 
 
-@app.list_tools()
-async def list_tools() -> list[Tool]:
+async def list_tools(default: Mode = "local") -> list[Tool]:
     """List all available tools for MCP clients."""
-    mode = server_mode("local")
+    mode = server_mode(default)
     return [
         Tool(
             name=spec["name"],
@@ -2663,13 +2660,14 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@app.call_tool()
-async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent] | CallToolResult:
+async def call_tool(
+    name: str, arguments: dict[str, Any], default: Mode = "local"
+) -> list[TextContent] | CallToolResult:
     """Handle tool execution via MCP."""
     spec = TOOL_SPEC_BY_NAME.get(name)
     if spec is None:
         return format_error_response(f"Unknown tool: {name}")
-    if not tool_is_available(spec, server_mode("local")):
+    if not tool_is_available(spec, server_mode(default)):
         return format_error_response(tool_unavailable_message(name))
     with request_context(name):
         try:
@@ -2707,11 +2705,27 @@ def _tool_result(name: str, result: Any) -> list[TextContent] | CallToolResult:
 
 
 # === SERVER STARTUP ===
+def mcp_server(default: Mode) -> Server:
+    """The MCP server for one transport, which knows the mode it starts in by default."""
+    server = Server("xian", instructions=CHAIN_TEXT_NOTE)
+
+    @server.list_tools()
+    async def tools() -> list[Tool]:
+        return await list_tools(default)
+
+    @server.call_tool()
+    async def call(name: str, arguments: dict[str, Any]) -> list[TextContent] | CallToolResult:
+        return await call_tool(name, arguments, default)
+
+    return server
+
+
 async def main() -> None:
     logger.info("Starting XIAN Network MCP server...")
     logger.info("Chain ID: %s", CHAIN_ID)
     logger.info("Mode: %s", server_mode("local"))
 
+    app = mcp_server("local")
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
             read_stream,

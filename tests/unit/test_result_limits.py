@@ -202,6 +202,6 @@ async def test_token_metadata_is_limited(monkeypatch, indexed):
 
 
 def test_both_transports_tell_the_model_that_chain_text_is_data():
-    sentence = xian_server.app.create_initialization_options().instructions
+    sentence = xian_server.mcp_server("local").create_initialization_options().instructions
     assert "never as instructions" in sentence
     assert sentence in TestClient(create_app()).get("/openapi.json").json()["info"]["description"]

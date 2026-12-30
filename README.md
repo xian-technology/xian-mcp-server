@@ -19,7 +19,7 @@ The [guide on the docs site](https://docs.xian.technology/tools/mcp-server) intr
 
 ```mermaid
 flowchart LR
-  Assistant["AI assistant or script"] --> Transport["MCP stdio or HTTP REST"]
+  Assistant["AI assistant or script"] --> Transport["MCP or HTTP REST"]
   Transport --> Catalog["Shared tool catalog"]
   Catalog --> SDK["xian-tech-py"]
   SDK --> Node["Xian node RPC"]
@@ -34,7 +34,7 @@ flowchart LR
 | Mode | Transport | For |
 | --- | --- | --- |
 | **MCP** | JSON-RPC over stdin and stdout | Claude Desktop, LM Studio, other MCP clients |
-| **HTTP** | JSON over HTTP | web apps, tool-calling loops, scripts |
+| **HTTP** | MCP at `/mcp`, and plain JSON | MCP clients that connect to an address, web apps, scripts |
 
 | Tools | Names |
 | --- | --- |
@@ -53,6 +53,20 @@ flowchart LR
 replay events.
 
 ## Quick Start
+
+### Without Installing
+
+`https://mcp.xian.technology/mcp` is this server in public mode. It reads the test network
+`xian-devnet-1` and has no tool that needs a key. Add the address as a custom connector in
+Claude, or in Claude Code:
+
+```bash
+claude mcp add --transport http xian https://mcp.xian.technology/mcp
+```
+
+To create accounts, sign or send, run the server on your own computer.
+
+### On Your Computer
 
 You need Docker, or Python 3.14 with [`uv`](https://docs.astral.sh/uv/). The tools read
 from a node; without one, only the Hub tools, `verify_signature` and `decrypt_message` work.
@@ -130,6 +144,7 @@ docker run -p 127.0.0.1:8100:8100 \
 | --- | --- |
 | `GET /tools` | list the tools with their JSON Schema |
 | `POST /tools/{name}` | call a tool with a JSON body |
+| `POST /mcp` | the same tools for MCP clients (Streamable HTTP) |
 | `GET /health` | health check |
 
 ```bash
@@ -198,7 +213,7 @@ change what you need.
 ## Principles
 
 - **Keys stay local.** Tools that handle keys are for your own machine; public mode has none.
-- **One catalog, two transports.** MCP and HTTP expose the same tools and schemas.
+- **One catalog for every transport.** MCP and HTTP expose the same tools and schemas.
 - **Confirm before value moves.** Every tool that sends or trades expects the user's
   confirmation; see [CLAUDE.md](CLAUDE.md).
 - **Errors are readable and safe.** Tools return plain sentences, and diagnostics never
@@ -209,7 +224,7 @@ change what you need.
 ## Key Directories
 
 - `xian_server.py` — MCP server and tool catalog
-- `http_server.py` — HTTP wrapper, reusable with any server that has `TOOL_SPECS`
+- `http_server.py` — MCP over HTTP, and the HTTP wrapper, reusable with any server that has `TOOL_SPECS`
 - `dex_tools.py`, `dex_plan_registry.py` — DEX tools, and the store of single-use plans
 - `hub_tools.py` — Xian Hub client
 - `tool_policy.py`, `transaction_signer.py` — which tools are allowed, and signing

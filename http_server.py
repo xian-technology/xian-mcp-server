@@ -6,9 +6,10 @@ Exposes any MCP server's TOOL_SPECS as a simple REST API:
 
     GET  /tools              → list available tools with schemas
     POST /tools/{tool_name}  → call a tool with JSON body
+    POST /mcp                → the Xian tools for MCP clients (Streamable HTTP)
 
 This allows MCP tools to be consumed by HTTP clients (web apps,
-other APIs, AI tool-calling loops) without needing stdio or SSE.
+other APIs, AI tool-calling loops) without needing stdio.
 
 Usage:
     # Standalone
@@ -34,12 +35,18 @@ import logging
 import os
 import secrets
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from inspect import signature
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from mcp.server import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from starlette.routing import Route
+from starlette.types import Receive, Scope, Send
 
 from logging_setup import configure_logging, exception_context, request_context
 from serialization import normalize_for_transport
@@ -125,6 +132,26 @@ def _require_http_auth(request: Request, *, bind_host: str) -> None:
         )
 
 
+class _McpEndpoint:
+    """MCP over HTTP. Every request stands alone, so nothing is kept between two of them."""
+
+    def __init__(self, server: Server, bind_host: str) -> None:
+        self._server = server
+        self._bind_host = bind_host
+
+    @asynccontextmanager
+    async def lifespan(self, _app: FastAPI) -> AsyncIterator[None]:
+        self._sessions = StreamableHTTPSessionManager(
+            self._server, json_response=True, stateless=True
+        )
+        async with self._sessions.run():
+            yield
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        _require_http_auth(Request(scope), bind_host=self._bind_host)
+        await self._sessions.handle_request(scope, receive, send)
+
+
 async def _invoke_tool(tool_name: str, entry: dict[str, Any], body: dict[str, Any]) -> JSONResponse:
     with request_context(tool_name):
         try:
@@ -181,14 +208,15 @@ def create_app(
         List of tool spec dicts, each with ``name``, ``description``,
         ``schema``, and ``handler`` keys.  If *None*, imports
         ``TOOL_SPECS`` from ``xian_server`` (the default MCP server
-        in this repo).
+        in this repo) and answers MCP clients at ``/mcp`` too.
     """
+    bind_host = bind_host or os.environ.get(HTTP_HOST_ENV, DEFAULT_HTTP_HOST)
+    mcp_endpoint = None
     if tool_specs is None:
-        from xian_server import TOOL_SPECS
+        from xian_server import TOOL_SPECS, mcp_server
 
         tool_specs = TOOL_SPECS
-
-    bind_host = bind_host or os.environ.get(HTTP_HOST_ENV, DEFAULT_HTTP_HOST)
+        mcp_endpoint = _McpEndpoint(mcp_server("public"), bind_host)
 
     # Build lookup: name -> {spec, handler}
     registry: dict[str, dict[str, Any]] = {}
@@ -206,7 +234,10 @@ def create_app(
         summary="REST API bridge for MCP tool servers.",
         description=CHAIN_TEXT_NOTE,
         version="1.0.0",
+        lifespan=mcp_endpoint and mcp_endpoint.lifespan,
     )
+    if mcp_endpoint:
+        app.router.routes.append(Route("/mcp", mcp_endpoint, methods=["POST"]))
 
     cors_origins = _configured_cors_origins()
     if cors_origins:

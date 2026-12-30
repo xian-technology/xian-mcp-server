@@ -18,6 +18,17 @@ In local mode, or when HTTP binds to a non-loopback address, set
 token in public mode unless one is configured. IPv6
 wildcard `::` and other non-loopback IPv6 binds require a token.
 
+MCP clients connect to `POST /mcp` (Streamable HTTP). Mode and token apply to it as to
+the other routes. Every request stands alone: there are no sessions, and `GET /mcp`
+answers 405.
+
+### A Public Server
+
+`https://mcp.xian.technology/mcp` runs this way. Keep public mode, bind to loopback, and
+put a web server in front that ends TLS and limits requests and open connections per
+address. A tool call can take up to two minutes (`dex_wait_live_event`), so its read
+timeout has to be longer.
+
 ### Local Mode over HTTP
 
 ```bash
