@@ -134,6 +134,12 @@ async def test_dense_state_list_stops_at_the_json_character_limit(monkeypatch):
 )
 async def test_a_full_state_value_fits_in_the_mcp_text(monkeypatch, prefix, value):
     assert len(json.dumps(prefix, ensure_ascii=False)) == 10_000
+    _node(monkeypatch, get_state=prefix)
+    assert await _call("get_state", state_key="con_x.v") == {
+        "state_key": "con_x.v",
+        "state_value": prefix,
+    }
+
     _node(monkeypatch, get_state=value)
     result = await xian_server.call_tool("get_state", {"state_key": "con_x.v"})
     assert json.loads(result[0].text)["state_value"] == prefix
