@@ -1006,7 +1006,7 @@ async def list_events(
         return await _call_indexed_read(
             "list_events",
             contract.strip(),
-            event.strip(),
+            event,
             limit=limit,
             offset=offset,
             after_id=after_id,
@@ -1035,7 +1035,7 @@ async def get_state_history(
         return limited_rows(
             await _call_indexed_read(
                 "get_state_history",
-                key.strip(),
+                key,
                 limit=limit,
                 offset=offset,
             )
@@ -1048,7 +1048,7 @@ async def get_state_history(
     try:
         return limited_rows(
             await _graphql_get_state_changes(
-                condition={"key": key.strip()},
+                condition={"key": key},
                 limit=limit,
                 offset=offset,
             )
@@ -1240,7 +1240,7 @@ async def get_state(state_key: str, offset: int = 0) -> dict[str, Any] | str:
 
     logger.debug("Getting state for key %s", state_key)
 
-    contract, _, rest = state_key.strip().partition(".")
+    contract, _, rest = state_key.partition(".")
     parts = rest.split(":")
     variable = parts[0]
     keys = tuple(parts[1:]) if len(parts) > 1 else None
@@ -1253,7 +1253,7 @@ async def get_state(state_key: str, offset: int = 0) -> dict[str, Any] | str:
                 state = await xian.get_state(contract, variable)
 
             value, note = limited_value(normalize_for_transport(state), offset)
-            return with_note({"state_key": state_key.strip(), "state_value": value}, note)
+            return with_note({"state_key": state_key, "state_value": value}, note)
     except Exception as ex:
         logger.error("Error getting state", extra=exception_context(ex))
         return f"❌ Error getting state: {str(ex)}"

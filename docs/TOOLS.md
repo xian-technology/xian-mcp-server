@@ -27,6 +27,10 @@ another plan.
 
 ## Text From the Chain
 
+`get_state`, `get_state_history` and `list_events` use the exact key or event
+name supplied, including spaces. When a node cannot serve event history,
+the SDK queries `XIAN_GRAPHQL`. Point it at the same chain as `XIAN_NODE_URL`.
+
 Token names, contract source, state values, event data and contract errors are written
 by whoever deployed or called a contract. The server tells the model in its description
 to treat them as data. This does not replace the user's look at what gets signed.

@@ -12,6 +12,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
   HTTP). Like the other routes it starts in public mode, without the tools that handle keys,
   and needs the token in local mode.
 
+### Fixed
+
+- Event lookups use the configured `XIAN_GRAPHQL` index when the node cannot
+  serve history. They used to query the RPC address instead.
+- Event names and state keys keep their spaces. A lookup could return the
+  history of a different event or key.
+
 ## 0.2.0 - 2026-12-28
 
 ### Breaking

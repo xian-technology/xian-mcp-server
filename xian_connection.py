@@ -13,7 +13,7 @@ from logging_setup import exception_context
 CHAIN_ID = os.environ.get("XIAN_CHAIN_ID", "xian-local-1")
 NODE_URL = os.environ.get("XIAN_NODE_URL", "http://127.0.0.1:26657")
 GRAPHQL_URL = os.environ.get("XIAN_GRAPHQL", "http://127.0.0.1:5000/graphql")
-CLIENT_CONFIG = XianClientConfig(vm_profile="xian_vm_v2")
+CLIENT_CONFIG = XianClientConfig(vm_profile="xian_vm_v2", graphql_url=GRAPHQL_URL)
 
 logger = logging.getLogger(__name__)
 
