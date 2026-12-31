@@ -24,10 +24,11 @@ answers 405.
 
 ### A Public Server
 
-`https://mcp.xian.technology/mcp` runs this way. Keep public mode, bind to loopback, and
+`https://mcp.xian.technology` runs this way. Keep public mode, bind to loopback, and
 put a web server in front that ends TLS and limits requests and open connections per
-address. A tool call can take up to two minutes (`dex_wait_live_event`), so its read
-timeout has to be longer.
+address. This one also hands `POST /` to `/mcp`, so its address needs no path. A tool
+call can take up to two minutes (`dex_wait_live_event`), so its read timeout has to be
+longer.
 
 ### Local Mode over HTTP
 

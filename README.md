@@ -56,12 +56,12 @@ replay events.
 
 ### Without Installing
 
-`https://mcp.xian.technology/mcp` is this server in public mode. It reads the test network
+`https://mcp.xian.technology` is this server in public mode. It reads the test network
 `xian-devnet-1` and has no tool that needs a key. Add the address as a custom connector in
 Claude, or in Claude Code:
 
 ```bash
-claude mcp add --transport http xian https://mcp.xian.technology/mcp
+claude mcp add --transport http xian https://mcp.xian.technology
 ```
 
 To create accounts, sign or send, run the server on your own computer.
