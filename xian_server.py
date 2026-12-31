@@ -52,6 +52,7 @@ from serialization import (
     normalize_for_transport,
     positive_int,
     recipient_account,
+    result_json,
     with_note,
 )
 from tool_policy import (
@@ -91,7 +92,7 @@ def format_success_response(data: Any) -> List[TextContent]:
     - Types without an explicit transport encoding raise TypeError.
     """
     data = normalize_for_transport(data)
-    text = data if isinstance(data, str) else json.dumps(data, indent=2)
+    text = data if isinstance(data, str) else result_json(data)
     return [TextContent(type="text", text=text)]
 
 

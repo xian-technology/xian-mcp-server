@@ -85,13 +85,18 @@ def limited_text(
     return part, f"{note} {read_on.format(end=end)}" if end < len(text) else note
 
 
+def result_json(value: Any) -> str:
+    """Measure and send state values using the same JSON representation."""
+    return json.dumps(value, ensure_ascii=False)
+
+
 def limited_value(value: Any, offset: int = 0, **read_on: str) -> tuple[Any, str | None]:
     """A state value within the limit. Lists and dictionaries lose whole entries, so
     every number stays complete and the result stays valid JSON.
     """
     if isinstance(value, str):
         return limited_text(value, offset, VALUE_LIMIT, **read_on)
-    size = len(json.dumps(value, ensure_ascii=False))
+    size = len(result_json(value))
     if size <= VALUE_LIMIT:
         return value, None
     shown = _entries_that_fit(value)
@@ -100,18 +105,19 @@ def limited_value(value: Any, offset: int = 0, **read_on: str) -> tuple[Any, str
 
 
 def _entries_that_fit(value: list | dict) -> list | dict:
+    # Each singleton counts two brackets, the same cost as the ", " between entries.
     room = VALUE_LIMIT
     if isinstance(value, dict):
         shown = {}
         for key, item in value.items():
-            size = len(json.dumps({key: item}, ensure_ascii=False))
+            size = len(result_json({key: item}))
             if size <= room:
                 shown[key] = item
                 room -= size
         return shown
     # A list keeps its beginning, so that every shown entry keeps its index.
     for count, item in enumerate(value):
-        room -= len(json.dumps(item, ensure_ascii=False))
+        room -= len(result_json([item]))
         if room < 0:
             return value[:count]
     return value

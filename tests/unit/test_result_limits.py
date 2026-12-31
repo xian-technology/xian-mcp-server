@@ -115,6 +115,32 @@ async def test_numbers_and_short_values_stay_as_they_are(monkeypatch, value):
 
 
 @pytest.mark.asyncio
+async def test_dense_state_list_stops_at_the_json_character_limit(monkeypatch):
+    prefix = [0] * 3332 + [10]
+    assert len(json.dumps(prefix)) == 10_000
+    _node(monkeypatch, get_state=prefix + [20])
+    result = await _call("get_state", state_key="con_x.v")
+    assert result["state_value"] == prefix
+    assert result["truncated"].startswith("3333 of 3334 entries")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("prefix", "value"),
+    [
+        (["☃" * 9996], ["☃" * 9996, 1]),
+        ({"x": "☃" * 9991}, {"x": "☃" * 9991, "y": 2}),
+    ],
+)
+async def test_a_full_state_value_fits_in_the_mcp_text(monkeypatch, prefix, value):
+    assert len(json.dumps(prefix, ensure_ascii=False)) == 10_000
+    _node(monkeypatch, get_state=value)
+    result = await xian_server.call_tool("get_state", {"state_key": "con_x.v"})
+    assert json.loads(result[0].text)["state_value"] == prefix
+    assert len(result[0].text) < 10_200  # Includes the key and truncation note.
+
+
+@pytest.mark.asyncio
 async def test_a_long_structure_loses_whole_entries_only(monkeypatch):
     numbers = [{"__big_int__": str(10**40 + number)} for number in range(1_000)]
     record = {"owner": "ab" * 32, "note": TEXT, "amount": "12345.678"}

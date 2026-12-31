@@ -14,6 +14,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- Lists and dictionaries in state results now respect the 10,000-character
+  JSON limit even with many short values or non-ASCII text.
 - Event lookups use the configured `XIAN_GRAPHQL` index when the node cannot
   serve history. They used to query the RPC address instead.
 - Event names and state keys keep their spaces. A lookup could return the
