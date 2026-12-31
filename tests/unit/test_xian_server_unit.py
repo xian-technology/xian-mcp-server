@@ -867,6 +867,34 @@ class TestCompatibilityRegressions:
         assert cursors == [None, "next"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "cursor,more",
+        [
+            ("first", True),
+            ("second", True),
+            ("", True),
+            (7, True),
+            ("third", 0),
+            ("third", "false"),
+        ],
+    )
+    async def test_graphql_state_stops_before_revisiting_a_cursor(self, monkeypatch, cursor, more):
+        pages = [("first", True), ("second", True), (cursor, more)]
+
+        async def fetch(query, variables):
+            token, has_next = pages.pop(0)
+            return {
+                "allStateChanges": {
+                    "pageInfo": {"hasNextPage": has_next, "endCursor": token},
+                    "nodes": [{"key": "balance", "blockHeight": "20"}],
+                }
+            }
+
+        monkeypatch.setattr(xian_server, "fetch_graphql", fetch)
+        with pytest.raises(ValueError, match="cursor"):
+            await xian_server._graphql_get_state_for_block("block-20")
+
+    @pytest.mark.asyncio
     async def test_graphql_developer_rewards_use_current_schema(self, monkeypatch):
         async def fake_fetch_graphql(query, variables=None, **_kwargs):
             assert "recipientKey" in query

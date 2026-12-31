@@ -1862,20 +1862,29 @@ async def _bds_get_token_data(contract: str) -> dict[str, Any]:
     return {"tokenStates": {"nodes": limited_rows(nodes)}}
 
 
+def _next_cursor(page: Any, seen: set[str], field: str) -> str | None:
+    if not isinstance(page, dict) or type(page.get("hasNextPage")) is not bool:
+        raise ValueError(f"GraphQL returned an invalid cursor for {field}")
+    if not page["hasNextPage"]:
+        return None
+    cursor = page.get("endCursor")
+    if not isinstance(cursor, str) or not cursor or cursor in seen:
+        raise ValueError(f"GraphQL returned an invalid cursor for {field}")
+    return cursor
+
+
 async def _graphql_nodes(query: str, field: str, **variables: Any) -> AsyncIterator[dict[str, Any]]:
     after = None
+    seen: set[str] = set()
     while True:
         result = await fetch_graphql(query, variables={**variables, "after": after})
         connection = result[field]
+        after = _next_cursor(connection.get("pageInfo"), seen, field)
         for node in connection["nodes"]:
             yield node
-        page_info = connection["pageInfo"]
-        if not page_info["hasNextPage"]:
+        if after is None:
             return
-        next_cursor = page_info["endCursor"]
-        if not next_cursor or next_cursor == after:
-            raise ValueError(f"GraphQL returned an invalid cursor for {field}")
-        after = next_cursor
+        seen.add(after)
 
 
 async def get_tokens() -> list[dict]:
