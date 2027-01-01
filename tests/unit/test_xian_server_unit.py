@@ -591,9 +591,10 @@ class TestTokenGraphQL:
     async def test_graphql_token_balances_decode_fixed_values(self, monkeypatch):
         async def fake_fetch_graphql(query, variables=None, **_kwargs):
             assert "updatedAt" in query
-            assert variables == {"suffix": ".balances:wallet123"}
+            assert variables == {"suffix": ".balances:wallet123", "after": None}
             return {
                 "allStates": {
+                    "pageInfo": {"hasNextPage": False},
                     "nodes": [
                         {
                             "key": "currency.balances:wallet123",
@@ -605,7 +606,7 @@ class TestTokenGraphQL:
                             "value": {"__fixed__": "0"},
                             "updatedAt": "2026-05-21T14:00:01+00:00",
                         },
-                    ]
+                    ],
                 }
             }
 
@@ -901,20 +902,19 @@ class TestCompatibilityRegressions:
             assert "ROW_ID_ASC" in query
             assert "createdAt" in query
             assert "CREATED_ASC" not in query
-            assert variables == {"key": "dev-key"}
+            assert variables == {"key": "dev-key", "after": None}
             return {
                 "allRewards": {
+                    "pageInfo": {"hasNextPage": False},
                     "nodes": [
                         {
                             "txHash": "tx-1",
                             "value": "9007199254740993.000000000000000000000000000001",
                             "createdAt": "2026-05-21T14:00:00+00:00",
-                            "transactionByTxHash": {
-                                "blockHeight": "100",
-                                "contract": "currency",
-                            },
+                            "blockHeight": "100",
+                            "sourceContract": "currency",
                         }
-                    ]
+                    ],
                 }
             }
 

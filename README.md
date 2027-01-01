@@ -52,6 +52,11 @@ flowchart LR
 [docs/TOOLS.md](docs/TOOLS.md) explains amounts, transaction results, DEX plans and how to
 replay events.
 
+Balance and developer reward reads use the exact account key, including any surrounding
+spaces. If the node cannot serve the indexed summary, the GraphQL fallback checks every
+page before reporting totals. A reward belongs to its source contract, which may differ
+from the contract that received the transaction.
+
 ## Quick Start
 
 ### Without Installing

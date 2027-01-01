@@ -14,6 +14,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- GraphQL account lookups count balances and developer rewards beyond the
+  first 1,000 records. Reward totals now use the index's developer reward
+  type and source contract. Balance and reward lookups preserve account
+  whitespace, and large token balances retain their decimal digits.
 - MCP and REST tool errors no longer echo RPC and GraphQL request URLs
   on transport failures. These URLs can include private operator paths
   and encoded transaction arguments.

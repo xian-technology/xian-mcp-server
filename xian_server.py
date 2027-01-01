@@ -433,6 +433,23 @@ async def _graphql_get_contract_source(contract_name: str) -> str | None:
     return source if isinstance(source, str) else None
 
 
+def _balance_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, dict) and set(value) == {"__big_int__"}:
+        return str(value["__big_int__"])
+    return str(_decode_graphql_state_value(value))
+
+
+def _zero_balance(value: str | None) -> bool:
+    if value is None:
+        return True
+    try:
+        return Decimal(value) == 0
+    except ArithmeticError:
+        return False
+
+
 async def _graphql_get_token_balances(
     address: str,
     *,
@@ -441,12 +458,14 @@ async def _graphql_get_token_balances(
     include_zero: bool,
 ) -> dict[str, Any]:
     query = """
-    query TokenBalances($suffix: String!) {
+    query TokenBalances($suffix: String!, $after: Cursor) {
       allStates(
         first: 1000
+        after: $after
         orderBy: KEY_ASC
         filter: {key: {endsWith: $suffix}}
       ) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           key
           value
@@ -456,34 +475,22 @@ async def _graphql_get_token_balances(
     }
     """
     suffix = f".balances:{address}"
-    data = await fetch_graphql(query=query, variables={"suffix": suffix})
-    nodes = data.get("allStates", {}).get("nodes", [])
-
-    def is_zero(value: Any) -> bool:
-        if value is None:
-            return True
-        value = _decode_graphql_state_value(value)
-        try:
-            return Decimal(str(value)) == 0
-        except Exception:
-            return False
-
+    total = 0
     items: list[dict[str, Any]] = []
-    for node in nodes:
-        if not isinstance(node, dict):
-            continue
+    async for node in _graphql_nodes(query, "allStates", suffix=suffix):
         key = node.get("key")
-        if not isinstance(key, str) or ".balances:" not in key:
+        if not isinstance(key, str) or not key.endswith(suffix):
             continue
-        value = node.get("value")
-        decoded_value = _decode_graphql_state_value(value)
-        if not include_zero and is_zero(decoded_value):
+        balance = _balance_text(node.get("value"))
+        if not include_zero and _zero_balance(balance):
             continue
-        contract = key.split(".balances:", 1)[0]
+        total += 1
+        if not offset < total <= offset + limit:
+            continue
         items.append(
             {
-                "contract": contract,
-                "balance": None if decoded_value is None else str(decoded_value),
+                "contract": key.removesuffix(suffix),
+                "balance": balance,
                 "name": None,
                 "symbol": None,
                 "logo_url": None,
@@ -493,78 +500,71 @@ async def _graphql_get_token_balances(
             }
         )
 
-    paged_items = items[offset : offset + limit]
     return {
         "available": True,
         "address": address,
-        "total": len(items),
+        "total": total,
         "limit": limit,
         "offset": offset,
-        "items": paged_items,
+        "items": items,
     }
 
 
 async def _graphql_get_developer_rewards(recipient_key: str) -> dict[str, Any]:
     query = """
-    query DeveloperRewards($key: String!) {
+    query DeveloperRewards($key: String!, $after: Cursor) {
       allRewards(
         first: 1000
+        after: $after
         orderBy: ROW_ID_ASC
-        condition: {type: "developer", recipientKey: $key}
+        condition: {type: "developer_reward", recipientKey: $key}
       ) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           txHash
           value
           createdAt
-          transactionByTxHash {
-            blockHeight
-            contract
-          }
+          blockHeight
+          sourceContract
         }
       }
     }
     """
-    data = await fetch_graphql(query=query, variables={"key": recipient_key})
-    nodes = [node for node in data.get("allRewards", {}).get("nodes", []) if isinstance(node, dict)]
-    # At most 1,000 rewards of 61 integer digits and 30 decimal places.
-    reward_context = Context(prec=94)
+    # 61 integer digits, 30 fractional digits and at most 19 digits of BIGINT row count.
+    reward_context = Context(prec=110)
     total = Decimal("0")
+    count = 0
     tx_hashes: set[str] = set()
     contracts: set[str] = set()
-    heights: list[int] = []
-    created_values: list[str] = []
+    first_height = last_height = None
+    first_reward = last_reward = None
 
-    for node in nodes:
-        try:
-            total = reward_context.add(total, exact_amount(node.get("value", "0"), field="value"))
-        except Exception:
-            pass
+    async for node in _graphql_nodes(query, "allRewards", key=recipient_key):
+        total = reward_context.add(total, exact_amount(node["value"], field="value"))
+        count += 1
         tx_hash = node.get("txHash")
         if isinstance(tx_hash, str):
             tx_hashes.add(tx_hash)
-        created = node.get("createdAt")
-        if isinstance(created, str):
-            created_values.append(created)
-        tx = node.get("transactionByTxHash")
-        if isinstance(tx, dict):
-            height = tx.get("blockHeight")
-            height = _decode_graphql_int(height)
-            if isinstance(height, int) and not isinstance(height, bool):
-                heights.append(height)
-            contract = tx.get("contract")
-            if isinstance(contract, str):
-                contracts.add(contract)
+        contract = node.get("sourceContract")
+        if isinstance(contract, str):
+            contracts.add(contract)
+        height = non_negative_int(node["blockHeight"], field="blockHeight")
+        created = node["createdAt"]
+        first_height = height if first_height is None else min(first_height, height)
+        last_height = height if last_height is None else max(last_height, height)
+        first_reward = min(first_reward or created, created, key=datetime.fromisoformat)
+        last_reward = max(last_reward or created, created, key=datetime.fromisoformat)
 
     return {
         "recipient_key": recipient_key,
         "total_rewards": format(total, "f"),
-        "reward_count": len(nodes),
+        "reward_count": count,
         "tx_count": len(tx_hashes),
         "contract_count": len(contracts),
-        "first_block_height": min(heights) if heights else None,
-        "last_block_height": max(heights) if heights else None,
-        "first_reward_at": created_values[0] if created_values else None,
-        "last_reward_at": created_values[-1] if created_values else None,
+        "first_block_height": first_height,
+        "last_block_height": last_height,
+        "first_reward_at": first_reward,
+        "last_reward_at": last_reward,
     }
 
 
@@ -657,11 +657,11 @@ async def get_balance(address: str = "", token_contract: str = "currency") -> di
 
     try:
         async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
-            balance = await xian.get_balance(address.strip(), contract=token_contract.strip())
+            balance = await xian.get_balance(address, contract=token_contract.strip())
 
             return normalize_for_transport(
                 {
-                    "address": address.strip(),
+                    "address": address,
                     "token_contract": token_contract.strip(),
                     "balance": balance,
                 }
@@ -682,22 +682,17 @@ async def get_token_balances(
         return "❌ Error: Address is required"
 
     try:
-        limit = int(limit)
-        offset = int(offset)
-    except TypeError, ValueError:
-        return "❌ Error: Limit and offset must be integers"
-
-    if limit <= 0:
-        return "❌ Error: Limit must be positive"
-    if offset < 0:
-        return "❌ Error: Offset must be zero or greater"
+        limit = positive_int(limit, field="Limit")
+        offset = non_negative_int(offset, field="Offset")
+    except ValueError as ex:
+        return f"❌ Error: {ex}"
 
     logger.debug("Getting token balances for %s", address)
 
     try:
         async with XianAsync(NODE_URL, chain_id=CHAIN_ID, config=CLIENT_CONFIG) as xian:
             balances = await xian.get_token_balances(
-                address.strip(),
+                address,
                 limit=limit,
                 offset=offset,
                 include_zero=include_zero,
@@ -710,7 +705,7 @@ async def get_token_balances(
 
     try:
         return await _graphql_get_token_balances(
-            address.strip(),
+            address,
             limit=limit,
             offset=offset,
             include_zero=include_zero,
@@ -770,7 +765,7 @@ async def get_developer_rewards(recipient_key: str = "") -> dict[str, Any] | str
     try:
         return await _call_indexed_read(
             "get_developer_rewards",
-            recipient_key.strip(),
+            recipient_key,
         )
     except Exception as ex:
         logger.debug(
@@ -779,7 +774,7 @@ async def get_developer_rewards(recipient_key: str = "") -> dict[str, Any] | str
         )
 
     try:
-        return await _graphql_get_developer_rewards(recipient_key.strip())
+        return await _graphql_get_developer_rewards(recipient_key)
     except Exception as ex:
         logger.error("Error getting developer rewards", extra=exception_context(ex))
         return f"❌ Error getting developer rewards: {tool_error_message(ex)}"
