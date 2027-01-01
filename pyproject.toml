@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xian-mcp-server"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP and HTTP server for interacting with the Xian blockchain"
 readme = "README.md"
 license = "MIT"
@@ -16,8 +16,8 @@ dependencies = [
   "httpx>=0.28.1,<0.29",
   "mcp[cli]>=1.30.0,<2",
   "uvicorn>=0.46.0,<0.47",
-  "xian-tech-runtime-types>=0.1.9,<0.2",
-  "xian-tech-py[eth,hd,hybrid]==0.9.0",
+  "xian-tech-runtime-types>=0.2.0,<0.3",
+  "xian-tech-py[eth,hd,hybrid]==0.10.0",
   "pydantic>=2.12,<3",
 ]
 
@@ -31,6 +31,17 @@ dev = [
 [project.scripts]
 xian-mcp-server = "xian_server:run_cli"
 xian-mcp-http = "http_server:run_http_server"
+
+[tool.uv]
+# The unreleased SDK uses sibling paths. Pin those sources for standalone checkouts.
+override-dependencies = [
+    "xian-tech-accounts[hybrid] @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-accounts",
+    "xian-tech-runtime-types @ git+https://github.com/xian-technology/xian-contracting@5c6998e0dd119a7da67a0302a5e42aae7d2b4d96#subdirectory=packages/xian-runtime-types",
+]
+
+[tool.uv.sources]
+# Remove these Git pins after the SDK and runtime types ship on PyPI.
+xian-tech-py = { git = "https://github.com/xian-technology/xian-py.git", rev = "e4950ddb2bf339cc9b79c30ed12003f4538677c4" }
 
 [tool.setuptools]
 py-modules = [

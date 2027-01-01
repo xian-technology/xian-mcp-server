@@ -6,11 +6,17 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ## Unreleased
 
+## 0.3.0 - 2027-01-01
+
 ### Added
 
-- MCP clients can connect to an address: HTTP mode answers them at `POST /mcp` (Streamable
-  HTTP). Like the other routes it starts in public mode, without the tools that handle keys,
-  and needs the token in local mode.
+- MCP clients can use Streamable HTTP at `POST /mcp`. The endpoint starts in
+  public mode without tools that handle keys. Local mode requires a token.
+
+### Changed
+
+- The server uses `xian-tech-py` 0.10.0 with runtime types 0.2. Install the
+  server in an environment that supports these versions.
 
 ### Fixed
 

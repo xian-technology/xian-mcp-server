@@ -38,7 +38,10 @@ jobs:
           uv run --extra dev ruff check .
           uv run --extra dev pytest -q
           uv run python scripts/smoke_stdio.py
-          uv build
+          uv build --no-sources
+
+      - name: Verify the installed wheel with published dependencies
+        run: uv run --isolated --no-project --no-sources --with dist/*.whl python -I scripts/smoke_stdio.py
 
       - name: Check built package
         run: |

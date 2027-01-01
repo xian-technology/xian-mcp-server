@@ -251,8 +251,13 @@ uv run pytest -q
 docker run --rm xian-mcp-server python scripts/smoke_stdio.py
 ```
 
-This setup installs the locked SDK packages from PyPI, verifies their hashes and needs no
-sibling checkouts. To test an unreleased SDK, override it and keep `--no-sync`:
+A standalone checkout needs Git while the next Python SDK and runtime types
+are awaiting publication. The lockfile pins their source commits and the matching
+account package. No sibling checkout is required. After the packages ship on
+PyPI, remove the temporary source and dependency overrides from
+`pyproject.toml`, then regenerate `uv.lock`.
+
+To test sibling SDK checkouts, override the locked versions and keep `--no-sync`:
 
 ```bash
 uv pip install \
