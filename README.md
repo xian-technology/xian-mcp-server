@@ -217,7 +217,8 @@ change what you need.
 - **Confirm before value moves.** Every tool that sends or trades expects the user's
   confirmation; see [CLAUDE.md](CLAUDE.md).
 - **Errors are readable and safe.** Tools return plain sentences, and diagnostics never
-  contain private keys.
+  contain private keys. Upstream transport failures report HTTP status when available
+  and omit the operator's endpoint and request data.
 - **`xian-tech-py` is the only SDK.** Live events come from the node's WebSocket, indexed
   reads from BDS.
 

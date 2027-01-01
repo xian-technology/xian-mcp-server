@@ -21,6 +21,16 @@ logger = logging.getLogger(__name__)
 SUBMISSION_ERRORS = (TransportError, RpcError, TxTimeoutError)
 
 
+def tool_error_message(exc: Exception) -> str:
+    """Keep operator URLs and request payloads out of transport failures."""
+    if not isinstance(exc, (TransportError, aiohttp.ClientError, TimeoutError)):
+        return str(exc)
+    source = exc.__cause__ if isinstance(exc, TransportError) else exc
+    if isinstance(source, aiohttp.ClientResponseError) and type(source.status) is int:
+        return f"Upstream request failed (HTTP {source.status})"
+    return "Upstream request failed"
+
+
 def pending_tx_hash(exc: XianException) -> str | None:
     """Only expose a usable recovery hash from a failed submission."""
     value = exc.details.get("tx_hash")
@@ -65,9 +75,6 @@ async def fetch_graphql(
 
                 return result.get("data", {})
 
-        except aiohttp.ClientError as ex:
-            logger.error("HTTP error fetching GraphQL", extra=exception_context(ex))
-            raise Exception(f"Failed to fetch GraphQL: {str(ex)}")
         except Exception as ex:
             logger.error("Error fetching GraphQL", extra=exception_context(ex))
             raise

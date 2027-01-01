@@ -14,6 +14,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- MCP and REST tool errors no longer echo RPC and GraphQL request URLs
+  on transport failures. These URLs can include private operator paths
+  and encoded transaction arguments.
 - Token and block state lookups stop if the index cycles through the same
   GraphQL pages or returns an invalid cursor.
 - Lists and dictionaries in state results now respect the 10,000-character

@@ -39,6 +39,7 @@ from xian_connection import (
     SUBMISSION_ERRORS,
     fetch_graphql,
     pending_tx_hash,
+    tool_error_message,
 )
 
 PAIRS_CONTRACT = "con_pairs"
@@ -180,7 +181,7 @@ async def dex_get_pair(
         pair = await _pair_record(pair_id)
         return {"found": pair is not None, "pair": pair}
     except Exception as exc:
-        return _error(f"Unable to get DEX pair: {exc}")
+        return _error(f"Unable to get DEX pair: {tool_error_message(exc)}")
 
 
 async def dex_list_pairs(
@@ -213,7 +214,7 @@ async def dex_list_pairs(
             "token_filter": token_filter or None,
         }
     except Exception as exc:
-        return _error(f"Unable to list DEX pairs: {exc}")
+        return _error(f"Unable to list DEX pairs: {tool_error_message(exc)}")
 
 
 async def _route_pools(path: list[int] | None) -> dict[int, dict[str, Any]]:
@@ -537,7 +538,7 @@ async def dex_quote_exact_in(
             max_hops=max_hops,
         )
     except Exception as exc:
-        return _error(f"Unable to quote exact input: {exc}")
+        return _error(f"Unable to quote exact input: {tool_error_message(exc)}")
 
 
 async def dex_quote_exact_out(
@@ -560,7 +561,7 @@ async def dex_quote_exact_out(
             max_hops=max_hops,
         )
     except Exception as exc:
-        return _error(f"Unable to quote exact output: {exc}")
+        return _error(f"Unable to quote exact output: {tool_error_message(exc)}")
 
 
 async def _fee_flags(tokens: list[str]) -> dict[str, bool]:
@@ -732,7 +733,7 @@ async def dex_plan_swap(
             )
         return PLAN_REGISTRY.issue(normalize_for_transport(plan))
     except Exception as exc:
-        return _error(f"Unable to plan swap: {exc}")
+        return _error(f"Unable to plan swap: {tool_error_message(exc)}")
 
 
 async def _pair_id_for_tokens(token_a: str, token_b: str) -> int | None:
@@ -898,7 +899,7 @@ async def dex_plan_add_liquidity(
         )
         return PLAN_REGISTRY.issue(normalize_for_transport(plan))
     except Exception as exc:
-        return _error(f"Unable to plan add liquidity: {exc}")
+        return _error(f"Unable to plan add liquidity: {tool_error_message(exc)}")
 
 
 async def dex_plan_remove_liquidity(
@@ -994,7 +995,7 @@ async def dex_plan_remove_liquidity(
         )
         return PLAN_REGISTRY.issue(normalize_for_transport(plan))
     except Exception as exc:
-        return _error(f"Unable to plan remove liquidity: {exc}")
+        return _error(f"Unable to plan remove liquidity: {tool_error_message(exc)}")
 
 
 def _validate_plan(plan: dict[str, Any], allowed_operations: set[str]) -> list[dict[str, Any]]:
@@ -1093,7 +1094,7 @@ def _check_plan_transaction(transaction: TransactionSubmission, call: dict[str, 
 
 
 def _plan_submission_error(exc: Exception, transactions: list[Any]) -> dict[str, Any]:
-    result = _error(f"Unable to submit DEX plan: {exc}")
+    result = _error(f"Unable to submit DEX plan: {tool_error_message(exc)}")
     if transactions:
         result["transactions"] = transactions
     if isinstance(exc, SUBMISSION_ERRORS) and (tx_hash := pending_tx_hash(exc)):
@@ -1341,7 +1342,7 @@ async def dex_wait_live_event(
             ),
         }
     except Exception as exc:
-        return _error(f"Unable to wait for live DEX event: {exc}")
+        return _error(f"Unable to wait for live DEX event: {tool_error_message(exc)}")
 
 
 def _dex_event_sources(contract: str, event: str) -> list[tuple[str, str]]:
@@ -1425,7 +1426,7 @@ async def dex_list_events(
             ),
         }
     except Exception as exc:
-        return _error(f"Unable to list DEX events: {exc}")
+        return _error(f"Unable to list DEX events: {tool_error_message(exc)}")
 
 
 async def dex_market_history(
@@ -1476,7 +1477,7 @@ async def dex_market_history(
         )
         return {"market": data["dexMarket"]}
     except Exception as exc:
-        return _error(f"Unable to read DEX market history: {exc}")
+        return _error(f"Unable to read DEX market history: {tool_error_message(exc)}")
 
 
 _PATH_SCHEMA = {"type": "array", "items": {"type": "integer"}, "minItems": 1}

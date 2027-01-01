@@ -77,6 +77,7 @@ from xian_connection import (
     SUBMISSION_ERRORS,
     fetch_graphql,
     pending_tx_hash,
+    tool_error_message,
 )
 
 logger = logging.getLogger("xian-server")
@@ -579,7 +580,7 @@ async def create_wallet() -> dict[str, Any] | str:
         return {**account, "mnemonic": phrase, "account_index": 0, **_noted(note)}
     except Exception as ex:
         logger.error("Error creating wallet", extra=exception_context(ex))
-        return f"❌ Error creating wallet: {str(ex)}"
+        return f"❌ Error creating wallet: {tool_error_message(ex)}"
 
 
 async def create_wallet_from_private_key(private_key: str = "") -> dict[str, str] | str:
@@ -594,7 +595,7 @@ async def create_wallet_from_private_key(private_key: str = "") -> dict[str, str
         return {"public_key": wallet.public_key, "private_key": secret_of(wallet)}
     except Exception as ex:
         logger.error("Error creating wallet from private key", extra=exception_context(ex))
-        return f"❌ Error creating wallet from private key: {str(ex)}"
+        return f"❌ Error creating wallet from private key: {tool_error_message(ex)}"
 
 
 def _noted(note: str | None) -> dict[str, str]:
@@ -627,7 +628,7 @@ async def create_hd_wallet(account_index: int = 0) -> dict[str, str | int] | str
         return await _hd_wallet_result(HDWallet(), account_index, restored=False)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))
-        return f"❌ Error creating HD wallet: {str(ex)}"
+        return f"❌ Error creating HD wallet: {tool_error_message(ex)}"
 
 
 async def create_hd_wallet_from_mnemonic(
@@ -644,7 +645,7 @@ async def create_hd_wallet_from_mnemonic(
         return await _hd_wallet_result(HDWallet(mnemonic), account_index, restored=True)
     except Exception as ex:
         logger.error("Error creating HD wallet", extra=exception_context(ex))
-        return f"❌ Error creating HD wallet: {str(ex)}"
+        return f"❌ Error creating HD wallet: {tool_error_message(ex)}"
 
 
 async def get_balance(address: str = "", token_contract: str = "currency") -> dict[str, Any] | str:
@@ -667,7 +668,7 @@ async def get_balance(address: str = "", token_contract: str = "currency") -> di
             )
     except Exception as ex:
         logger.error("Error getting balance", extra=exception_context(ex))
-        return f"❌ Error getting balance: {str(ex)}"
+        return f"❌ Error getting balance: {tool_error_message(ex)}"
 
 
 async def get_token_balances(
@@ -716,7 +717,7 @@ async def get_token_balances(
         )
     except Exception as ex:
         logger.error("Error getting token balances", extra=exception_context(ex))
-        return f"❌ Error getting token balances: {str(ex)}"
+        return f"❌ Error getting token balances: {tool_error_message(ex)}"
 
 
 async def get_bds_status() -> dict[str, Any] | str:
@@ -758,7 +759,7 @@ async def get_bds_status() -> dict[str, Any] | str:
         }
     except Exception as ex:
         logger.error("Error getting BDS status", extra=exception_context(ex))
-        return f"❌ Error getting BDS status: {str(ex)}"
+        return f"❌ Error getting BDS status: {tool_error_message(ex)}"
 
 
 async def get_developer_rewards(recipient_key: str = "") -> dict[str, Any] | str:
@@ -781,7 +782,7 @@ async def get_developer_rewards(recipient_key: str = "") -> dict[str, Any] | str
         return await _graphql_get_developer_rewards(recipient_key.strip())
     except Exception as ex:
         logger.error("Error getting developer rewards", extra=exception_context(ex))
-        return f"❌ Error getting developer rewards: {str(ex)}"
+        return f"❌ Error getting developer rewards: {tool_error_message(ex)}"
 
 
 async def list_blocks(
@@ -810,7 +811,7 @@ async def list_blocks(
         return await _list_rpc_blocks(limit=limit, offset=offset)
     except Exception as ex:
         logger.error("Error listing blocks", extra=exception_context(ex))
-        return f"❌ Error listing blocks: {str(ex)}"
+        return f"❌ Error listing blocks: {tool_error_message(ex)}"
 
 
 async def get_block(height: int) -> dict[str, Any] | None | str:
@@ -835,7 +836,7 @@ async def get_block(height: int) -> dict[str, Any] | None | str:
         return await _get_rpc_block(height)
     except Exception as ex:
         logger.error("Error getting block", extra=exception_context(ex))
-        return f"❌ Error getting block: {str(ex)}"
+        return f"❌ Error getting block: {tool_error_message(ex)}"
 
 
 async def get_block_by_hash(block_hash: str = "") -> dict[str, Any] | None | str:
@@ -853,7 +854,7 @@ async def get_block_by_hash(block_hash: str = "") -> dict[str, Any] | None | str
         if isinstance(ex, AbciError) and "Unknown query path" in str(ex):
             return "❌ Block lookup by hash requires BDS on this node. Use get_block(height)."
         logger.error("Error getting block by hash", extra=exception_context(ex))
-        return f"❌ Error getting block by hash: {str(ex)}"
+        return f"❌ Error getting block by hash: {tool_error_message(ex)}"
 
 
 async def get_indexed_tx(tx_hash: str = "") -> dict[str, Any] | None | str:
@@ -875,7 +876,7 @@ async def get_indexed_tx(tx_hash: str = "") -> dict[str, Any] | None | str:
         return await _graphql_get_indexed_tx(tx_hash.strip())
     except Exception as ex:
         logger.error("Error getting indexed transaction", extra=exception_context(ex))
-        return f"❌ Error getting indexed transaction: {str(ex)}"
+        return f"❌ Error getting indexed transaction: {tool_error_message(ex)}"
 
 
 async def list_txs_for_block(
@@ -908,7 +909,7 @@ async def list_txs_for_block(
         )
     except Exception as ex:
         logger.error("Error listing transactions for block", extra=exception_context(ex))
-        return f"❌ Error listing transactions for block: {str(ex)}"
+        return f"❌ Error listing transactions for block: {tool_error_message(ex)}"
 
 
 async def _list_txs_by(
@@ -949,7 +950,7 @@ async def _list_txs_by(
         )
     except Exception as ex:
         logger.error(f"Error listing transactions by {field}", extra=exception_context(ex))
-        return f"❌ Error listing transactions by {field}: {str(ex)}"
+        return f"❌ Error listing transactions by {field}: {tool_error_message(ex)}"
 
 
 async def list_txs_by_sender(
@@ -979,7 +980,7 @@ async def get_events_for_tx(tx_hash: str = "") -> list[dict[str, Any]] | str:
         return await _call_indexed_read("get_events_for_tx", tx_hash.strip())
     except Exception as ex:
         logger.error("Error getting events for transaction", extra=exception_context(ex))
-        return f"❌ Error getting events for transaction: {str(ex)}"
+        return f"❌ Error getting events for transaction: {tool_error_message(ex)}"
 
 
 async def list_events(
@@ -1014,7 +1015,7 @@ async def list_events(
         )
     except Exception as ex:
         logger.error("Error listing events", extra=exception_context(ex))
-        return f"❌ Error listing events: {str(ex)}"
+        return f"❌ Error listing events: {tool_error_message(ex)}"
 
 
 async def get_state_history(
@@ -1056,7 +1057,7 @@ async def get_state_history(
         )
     except Exception as ex:
         logger.error("Error getting state history", extra=exception_context(ex))
-        return f"❌ Error getting state history: {str(ex)}"
+        return f"❌ Error getting state history: {tool_error_message(ex)}"
 
 
 async def get_state_for_tx(tx_hash: str = "") -> list[dict[str, Any]] | str:
@@ -1081,7 +1082,7 @@ async def get_state_for_tx(tx_hash: str = "") -> list[dict[str, Any]] | str:
         )
     except Exception as ex:
         logger.error("Error getting state for transaction", extra=exception_context(ex))
-        return f"❌ Error getting state for transaction: {str(ex)}"
+        return f"❌ Error getting state for transaction: {tool_error_message(ex)}"
 
 
 async def get_state_for_block(
@@ -1104,7 +1105,7 @@ async def get_state_for_block(
         return limited_rows(await _graphql_get_state_for_block(block_ref))
     except Exception as ex:
         logger.error("Error getting state for block", extra=exception_context(ex))
-        return f"❌ Error getting state for block: {str(ex)}"
+        return f"❌ Error getting state for block: {tool_error_message(ex)}"
 
 
 async def _submission_result(request: Awaitable[TransactionSubmission]) -> dict[str, Any]:
@@ -1172,7 +1173,7 @@ async def send_transaction(
         return await _submit_transaction(wallet, contract, function, kwargs)
     except Exception as ex:
         logger.error("Error sending transaction", extra=exception_context(ex))
-        return f"❌ Error sending transaction: {str(ex)}"
+        return f"❌ Error sending transaction: {tool_error_message(ex)}"
 
 
 async def send_tokens(
@@ -1206,7 +1207,7 @@ async def send_tokens(
             )
     except Exception as ex:
         logger.error("Error sending tokens", extra=exception_context(ex))
-        return f"❌ Error sending tokens: {str(ex)}"
+        return f"❌ Error sending tokens: {tool_error_message(ex)}"
 
 
 def _limited_execution(execution: Any) -> Any:
@@ -1227,7 +1228,7 @@ async def get_transaction(tx_hash: str = "") -> dict[str, Any] | str:
             return {**tx, "execution": _limited_execution(tx["execution"])}
     except Exception as ex:
         logger.error("Error retrieving transaction", extra=exception_context(ex))
-        return f"❌ Error retrieving transaction: {str(ex)}"
+        return f"❌ Error retrieving transaction: {tool_error_message(ex)}"
 
 
 async def get_state(state_key: str, offset: int = 0) -> dict[str, Any] | str:
@@ -1257,7 +1258,7 @@ async def get_state(state_key: str, offset: int = 0) -> dict[str, Any] | str:
             return with_note({"state_key": state_key, "state_value": value}, note)
     except Exception as ex:
         logger.error("Error getting state", extra=exception_context(ex))
-        return f"❌ Error getting state: {str(ex)}"
+        return f"❌ Error getting state: {tool_error_message(ex)}"
 
 
 async def get_contract_source(
@@ -1284,7 +1285,7 @@ async def get_contract_source(
             return with_note({"contract_name": contract_name.strip(), "source": source}, note)
     except Exception as ex:
         logger.error("Error getting contract source", extra=exception_context(ex))
-        return f"❌ Error getting contract source: {str(ex)}"
+        return f"❌ Error getting contract source: {tool_error_message(ex)}"
 
 
 async def simulate_transaction(
@@ -1320,7 +1321,7 @@ async def simulate_transaction(
         )
     except Exception as ex:
         logger.error("Error simulating transaction", extra=exception_context(ex))
-        return f"❌ Error simulating transaction: {str(ex)}"
+        return f"❌ Error simulating transaction: {tool_error_message(ex)}"
 
 
 def _message_payload(address: str, message: str) -> str:
@@ -1353,7 +1354,7 @@ async def sign_message(private_key: str = "", message: str = "") -> dict[str, st
         }
     except Exception as ex:
         logger.error("Error signing message", extra=exception_context(ex))
-        return f"❌ Error signing message: {str(ex)}"
+        return f"❌ Error signing message: {tool_error_message(ex)}"
 
 
 async def verify_signature(address: str = "", message: str = "", signature: str = "") -> bool | str:
@@ -1372,7 +1373,7 @@ async def verify_signature(address: str = "", message: str = "", signature: str 
         return verify_msg(address, _message_payload(address, message), signature)
     except Exception as ex:
         logger.error("Error verifying signature", extra=exception_context(ex))
-        return f"❌ Error verifying signature: {str(ex)}"
+        return f"❌ Error verifying signature: {tool_error_message(ex)}"
 
 
 async def encrypt_message(
@@ -1408,7 +1409,7 @@ async def encrypt_message(
         }
     except Exception as ex:
         logger.error("Error encrypting message", extra=exception_context(ex))
-        return f"❌ Error encrypting message: {str(ex)}"
+        return f"❌ Error encrypting message: {tool_error_message(ex)}"
 
 
 async def decrypt_message(
@@ -1484,7 +1485,7 @@ async def get_token_contract_by_symbol(token_symbol: str = "") -> dict[str, Any]
         }
     except Exception as ex:
         logger.error("Error getting token contract", extra=exception_context(ex))
-        return f"❌ Error getting token contract: {str(ex)}"
+        return f"❌ Error getting token contract: {tool_error_message(ex)}"
 
 
 async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any] | str:
@@ -1550,7 +1551,7 @@ async def get_token_data_by_contract(token_contract: str = "") -> dict[str, Any]
 
     except Exception as ex:
         logger.error("Error getting token data", extra=exception_context(ex))
-        return f"❌ Error getting token data: {str(ex)}"
+        return f"❌ Error getting token data: {tool_error_message(ex)}"
 
 
 def _deadline_value(*, minutes_from_now: float) -> dict[str, list[int]]:
@@ -1661,7 +1662,7 @@ async def _requested_helper_trade(
         )
     except Exception as ex:
         logger.error(f"Error {verb} on DEX", extra=exception_context(ex))
-        return f"❌ Error {verb} on DEX: {str(ex)}"
+        return f"❌ Error {verb} on DEX: {tool_error_message(ex)}"
 
 
 async def buy_on_dex(
@@ -1714,7 +1715,7 @@ async def get_dex_price(
         return await _dex_price(token_contract.strip(), base_contract.strip())
     except Exception as ex:
         logger.error("Error getting DEX price", extra=exception_context(ex))
-        return f"❌ Error getting DEX price: {str(ex)}"
+        return f"❌ Error getting DEX price: {tool_error_message(ex)}"
 
 
 async def _dex_price(token: str, base: str) -> dict[str, Any] | str:
@@ -2693,7 +2694,7 @@ async def call_tool(
                 "Tool execution failed",
                 extra={**exception_context(ex), "tool": name, "reason": "tool_execution_failed"},
             )
-            return format_error_response(str(ex))
+            return format_error_response(tool_error_message(ex))
 
         try:
             return _tool_result(name, result)
