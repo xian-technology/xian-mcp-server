@@ -14,6 +14,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-mcp-ser
 
 ### Fixed
 
+- DEX quotes and swap plans reject repeated pools before reading reserves.
+  Supply a path through distinct pools to return to the starting token.
 - GraphQL account lookups count balances and developer rewards beyond the
   first 1,000 records. Reward totals now use the index's developer reward
   type and source contract. Balance and reward lookups preserve account

@@ -49,6 +49,10 @@ Numbers are never cut, and a list keeps its beginning. The `raw` fields that
 
 ## DEX Plans
 
+Use each pair at most once in a quote or swap, even in reverse. To return to
+the starting token, supply an explicit `path` through distinct pairs. Automatic
+route discovery searches between different tokens.
+
 DEX discovery, quotes, and plans are read-only and available in both modes. The
 three `dex_submit_*` tools move value and, like sends and the legacy DEX helpers,
 exist only in local mode. Each planner stores an immutable canonical plan in a

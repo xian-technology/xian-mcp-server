@@ -218,8 +218,8 @@ async def dex_list_pairs(
 
 
 async def _route_pools(path: list[int] | None) -> dict[int, dict[str, Any]]:
-    if path:
-        ids = dict.fromkeys(path)
+    if path is not None:
+        ids = path
     else:
         total = int(await _state(PAIRS_CONTRACT, "pairs_num") or 0)
         if total > MAX_ROUTE_PAIRS:
@@ -455,19 +455,28 @@ async def _quote_path_exact_out(
     }
 
 
+def _explicit_path(path: list[int]) -> list[int]:
+    if not isinstance(path, list) or not path:
+        raise ValueError("Path must be a non-empty list of pair ids")
+    ids = [positive_int(item, field="Path pair id") for item in path]
+    if len(set(ids)) != len(ids):
+        raise ValueError("A swap path cannot repeat a pool, even in reverse")
+    return ids
+
+
 async def _quote_routes(
     token_in: str, token_out: str, path: list[int] | None, max_hops: int
 ) -> tuple[dict[int, dict[str, Any]], list[list[int]]]:
-    if not token_in or not token_out or token_in == token_out:
-        raise ValueError("token_in and token_out must be different non-empty contracts")
+    if not token_in or not token_out:
+        raise ValueError("token_in and token_out must be non-empty contracts")
     max_hops = positive_int(max_hops, field="Max hops")
     if max_hops > 5:
         raise ValueError("Max hops must not exceed 5")
     if path is not None:
-        if not isinstance(path, list) or not path:
-            raise ValueError("Path must be a non-empty list of pair ids")
-        path = [positive_int(item, field="Path pair id") for item in path]
+        path = _explicit_path(path)
         return await _route_pools(path), [path]
+    if token_in == token_out:
+        raise ValueError("Provide an explicit path to return to the starting token")
     pairs_by_id = await _route_pools(None)
     paths = _routes(pairs_by_id.values(), token_in, token_out, max_hops)
     if not paths:

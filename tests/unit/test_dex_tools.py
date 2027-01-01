@@ -127,13 +127,73 @@ def quote_chain(monkeypatch):
     return reads
 
 
-@pytest.mark.parametrize("path", [[], [1.5], [True]])
+@pytest.mark.parametrize("path", [[], [1.5], [True], "1"])
 async def test_invalid_explicit_path_does_not_quote_a_different_route(quote_chain, path):
     result = await dex_tools.dex_quote_exact_in(
         "token_a", "token_b", "5", path=path, account=TEST_ADDRESS
     )
     assert result["ok"] is False
     assert "path" in result["error"].lower()
+    assert quote_chain == []
+
+
+@pytest.fixture
+def triangle(quote_chain, monkeypatch):
+    direct = {**PAIRS[0], "pair_id": 3, "token1": "token_c"}
+    monkeypatch.setattr(__name__ + ".PAIRS", [*PAIRS, direct])
+
+    async def flags(tokens):
+        return dict.fromkeys(tokens, False)
+
+    async def allowance(token, account, spender):
+        return Decimal(0)
+
+    monkeypatch.setattr(dex_tools, "_fee_flags", flags)
+    monkeypatch.setattr(dex_tools, "_allowance", allowance)
+    return quote_chain
+
+
+@pytest.mark.parametrize("path", [[1, 2, 3, 1], [1, 2, 2], [1, 2, 3, "1"]])
+@pytest.mark.parametrize(
+    "operation",
+    [dex_tools.dex_quote_exact_in, dex_tools.dex_quote_exact_out, dex_tools.dex_plan_swap],
+)
+async def test_repeated_pool_rejected_before_fetching_reserves(triangle, path, operation):
+    options = {"recipient": TEST_ADDRESS} if operation is dex_tools.dex_plan_swap else {}
+    result = await operation("token_a", "token_b", "5", path=path, account=TEST_ADDRESS, **options)
+    assert result["ok"] is False
+    assert "repeat" in result["error"].lower()
+    assert triangle == []
+
+
+async def test_explicit_cycle_through_distinct_pools_can_be_planned(triangle):
+    path = [1, 2, 3]
+    plan = await dex_tools.dex_plan_swap(
+        "token_a", "token_a", 5, TEST_ADDRESS, TEST_ADDRESS, path=path
+    )
+    assert plan["route"]["tokens"] == ["token_a", "token_b", "token_c", "token_a"]
+    assert plan["call"]["kwargs"]["path"] == path
+    assert triangle == [("snapshot", pair) for pair in path]
+
+
+async def test_cycle_requires_an_explicit_path(quote_chain):
+    result = await dex_tools.dex_quote_exact_in("token_a", "token_a", 5)
+    assert "explicit path" in result["error"]
+    assert quote_chain == []
+
+
+async def test_automatic_routes_respect_the_hop_limit(quote_chain):
+    result = await dex_tools.dex_quote_exact_in("token_a", "token_c", 5, max_hops=6)
+    assert "Max hops" in result["error"]
+    assert quote_chain == []
+    result = await dex_tools.dex_quote_exact_in("token_a", "token_c", 5, max_hops=1)
+    assert "No liquid route" in result["error"]
+
+
+@pytest.mark.parametrize("tokens", [(" ", "token_b"), ("token_a", "")])
+async def test_explicit_path_requires_both_tokens(quote_chain, tokens):
+    result = await dex_tools.dex_quote_exact_in(*tokens, 5, path=[1])
+    assert "non-empty" in result["error"]
     assert quote_chain == []
 
 
